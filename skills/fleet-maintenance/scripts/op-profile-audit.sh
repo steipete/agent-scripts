@@ -127,9 +127,13 @@ token_path_ancestors_safe() {
   physical_home=$(cd "$HOME" && pwd -P) || return 1
   [[ "$physical_home" == "${HOME%/}" ]] || return 1
   [[ -d "$config_dir" && ! -L "$config_dir" ]] || return 1
+  [[ "$(stat -f '%u' "$config_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
   path_mode_exclusively_writable "$config_dir" || return 1
+  ! path_has_acl "$config_dir" || return 1
   [[ -d "$token_dir" && ! -L "$token_dir" ]] || return 1
-  path_mode_exclusively_writable "$token_dir"
+  [[ "$(stat -f '%u' "$token_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
+  path_mode_exclusively_writable "$token_dir" || return 1
+  ! path_has_acl "$token_dir"
 }
 
 canonical_profile_block() {
@@ -379,6 +383,10 @@ fi
 config_dir_owner=$(stat -f '%u' "$config_dir" 2>/dev/null || true)
 if [[ "$config_dir_owner" != "$(id -u)" ]]; then
   printf 'op-profile: refusing config directory owned by another account: %s\n' "$config_dir" >&2
+  exit 2
+fi
+if ! chmod -N "$config_dir"; then
+  printf 'op-profile: unable to remove ACLs from config directory: %s\n' "$config_dir" >&2
   exit 2
 fi
 chmod go-w "$config_dir"
