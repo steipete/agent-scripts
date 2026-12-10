@@ -89,6 +89,48 @@ path_has_acl() {
     awk 'NR > 1 { found=1 } END { exit found ? 0 : 1 }'
 }
 
+acl_entry_grants_write() {
+  local entry="$1"
+  [[ "$entry" == *" allow "* ]] || return 1
+  case "$entry" in
+    *add_file*|*append*|*delete*|*writeattr*|*writeextattr*|*writesecurity*|*chown*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+path_has_write_acl() {
+  local line entry
+  while IFS= read -r line; do
+    entry=${line#*: }
+    if acl_entry_grants_write "$entry"; then
+      return 0
+    fi
+  done < <(ls -lde "$1" 2>/dev/null | awk 'NR > 1 { print }')
+  return 1
+}
+
+strip_write_acl_entries() {
+  local path="$1"
+  local line entry
+  while IFS= read -r line; do
+    entry=${line#*: }
+    if acl_entry_grants_write "$entry"; then
+      if ! chmod -a "$entry" "$path"; then
+        printf 'op-profile: repair stopped. A write ACL on %s could not be removed. Have that directory'\''s access restrictions reviewed before retrying.\n' "$path" >&2
+        return 1
+      fi
+    fi
+  done < <(ls -lde "$path" 2>/dev/null | awk 'NR > 1 { print }')
+  if path_has_write_acl "$path"; then
+    printf 'op-profile: repair stopped. A write ACL on %s is still present. Have that directory'\''s access restrictions reviewed before retrying.\n' "$path" >&2
+    return 1
+  fi
+}
+
 path_mode_exclusively_writable() {
   local path_mode
   path_mode=$(stat -f '%Lp' "$1" 2>/dev/null || true)
@@ -129,7 +171,7 @@ token_path_ancestors_safe() {
   [[ -d "$config_dir" && ! -L "$config_dir" ]] || return 1
   [[ "$(stat -f '%u' "$config_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
   path_mode_exclusively_writable "$config_dir" || return 1
-  ! path_has_acl "$config_dir" || return 1
+  ! path_has_write_acl "$config_dir" || return 1
   [[ -d "$token_dir" && ! -L "$token_dir" ]] || return 1
   [[ "$(stat -f '%u' "$token_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
   path_mode_exclusively_writable "$token_dir" || return 1
@@ -385,8 +427,7 @@ if [[ "$config_dir_owner" != "$(id -u)" ]]; then
   printf 'op-profile: refusing config directory owned by another account: %s\n' "$config_dir" >&2
   exit 2
 fi
-if ! chmod -N "$config_dir"; then
-  printf 'op-profile: unable to remove ACLs from config directory: %s\n' "$config_dir" >&2
+if ! strip_write_acl_entries "$config_dir"; then
   exit 2
 fi
 chmod go-w "$config_dir"

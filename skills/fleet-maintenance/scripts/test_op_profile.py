@@ -123,5 +123,26 @@ class TokenParentTests(unittest.TestCase):
             )
             self.assertEqual(len(listed.stdout.splitlines()), 1)
 
+            subprocess.run(
+                ["/bin/chmod", "+a", "nobody deny search,list", str(config)],
+                check=True,
+            )
+            subprocess.run(
+                ["/bin/chmod", "+a", "group:everyone allow add_file,delete_child", str(config)],
+                check=True,
+            )
+            self.assertIn("token_file=unsafe-path", self._audit(home).stdout)
+            repaired = self._audit(home, "--repair")
+            self.assertEqual(repaired.returncode, 2)
+            kept = subprocess.run(
+                ["/bin/ls", "-lde", str(config)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("deny list,search", kept.stdout)
+            self.assertNotIn("allow add_file", kept.stdout)
+            self.assertIn("token_file=current", self._audit(home).stdout)
+
 if __name__ == "__main__":
     unittest.main()
