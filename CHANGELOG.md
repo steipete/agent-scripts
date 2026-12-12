@@ -6,6 +6,9 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
+- Reject foreign-owned token parents and mutating ACL grants, fail closed when ACL inspection fails, and preserve unrelated read-only/deny ACLs on the shared config directory. Add native macOS regression coverage. Thanks @SebTardif! (#70)
+- Update the CI Bun runtime to 1.4.5.
+
 - Update Puppeteer Core to 25.19.0 and resolve patched Zod validation dependencies, retaining the existing runtime floors.
 
 - nano-banana-pro: default to the GA `gemini-3.1-flash-image` model (the `-preview` id 404s on google-genai 3.x's default `v1` API), add `--model flash|pro|MODEL_ID` and `NANO_BANANA_MODEL` to select Nano Banana Pro (`gemini-3-pro-image`), require google-genai 3.6.1+, and document agent-neutral script paths; `scripts/nanobanana` gets the same GA model.

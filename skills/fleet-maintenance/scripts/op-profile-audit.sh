@@ -82,53 +82,19 @@ verify_op() {
     grep -Fqx "$host_arch"
 }
 
+acl_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/op-path-acl.py"
+
 path_has_acl() {
-  # macOS exposes file ACL entries through ls -e; find has no equivalent predicate.
-  # shellcheck disable=SC2012
-  ls -lde "$1" 2>/dev/null |
-    awk 'NR > 1 { found=1 } END { exit found ? 0 : 1 }'
+  # Missing helpers, unreadable ACLs and unsupported hosts are unsafe.
+  ! /usr/bin/python3 "$acl_helper" check-empty "$1"
 }
 
-acl_entry_grants_write() {
-  local entry="$1"
-  [[ "$entry" == *" allow "* ]] || return 1
-  case "$entry" in
-    *add_file*|*append*|*delete*|*writeattr*|*writeextattr*|*writesecurity*|*chown*)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
-}
-
-path_has_write_acl() {
-  local line entry
-  while IFS= read -r line; do
-    entry=${line#*: }
-    if acl_entry_grants_write "$entry"; then
-      return 0
-    fi
-  done < <(ls -lde "$1" 2>/dev/null | awk 'NR > 1 { print }')
-  return 1
+config_parent_acl_safe() {
+  /usr/bin/python3 "$acl_helper" check-writes "$1"
 }
 
 strip_write_acl_entries() {
-  local path="$1"
-  local line entry
-  while IFS= read -r line; do
-    entry=${line#*: }
-    if acl_entry_grants_write "$entry"; then
-      if ! chmod -a "$entry" "$path"; then
-        printf 'op-profile: repair stopped. A write ACL on %s could not be removed. Have that directory'\''s access restrictions reviewed before retrying.\n' "$path" >&2
-        return 1
-      fi
-    fi
-  done < <(ls -lde "$path" 2>/dev/null | awk 'NR > 1 { print }')
-  if path_has_write_acl "$path"; then
-    printf 'op-profile: repair stopped. A write ACL on %s is still present. Have that directory'\''s access restrictions reviewed before retrying.\n' "$path" >&2
-    return 1
-  fi
+  /usr/bin/python3 "$acl_helper" strip-writes "$1"
 }
 
 path_mode_exclusively_writable() {
@@ -171,7 +137,7 @@ token_path_ancestors_safe() {
   [[ -d "$config_dir" && ! -L "$config_dir" ]] || return 1
   [[ "$(stat -f '%u' "$config_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
   path_mode_exclusively_writable "$config_dir" || return 1
-  ! path_has_write_acl "$config_dir" || return 1
+  config_parent_acl_safe "$config_dir" || return 1
   [[ -d "$token_dir" && ! -L "$token_dir" ]] || return 1
   [[ "$(stat -f '%u' "$token_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
   path_mode_exclusively_writable "$token_dir" || return 1
