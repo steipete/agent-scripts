@@ -24,18 +24,15 @@ The required preflight treats this mismatch as fatal. Do not launch or resume Co
 
 ## Safe input window
 
-[GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra) exposes a 1,050,000-token total context window and can produce up to 128,000 output tokens. Codex does not set a smaller output budget on normal Responses API turns, so the catalogue must describe the safe input allowance rather than the raw total:
+[GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) and
+[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) both allow
+1,050,000 total tokens, 922,000 input and 128,000 output. Codex leaves the full
+output budget available on normal Responses API turns. Use the safe input limit
+for both direct-provider catalogue entries (verified 2026-12-12, codex-cli 0.177.3).
 
 ```text
 1,050,000 total - 128,000 maximum output = 922,000 safe input
 ```
-
-Use the same safe input policy for both direct-provider catalogue models ([GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol) has the same 1,050,000-token window and 128,000-token output limit):
-
-- `gpt-6-astra`
-- `gpt-6.1-sol`
-
-[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) is not a catalogue model yet: it is API-only (the ChatGPT route returns 400 `model_not_found`), and Codex 0.164.0 has no metadata for it to copy (`Model metadata for gpt-6.2-sol not found`), so its launches (`-m gpt-6.2-sol -c 'model_provider="openai_api_direct"'`) use Codex's fallback metadata and the base 500k window. Do not invent a catalogue entry or a 6.2 profile; add both once Codex ships genuine 6.2 metadata.
 
 Preserve the operator's selected supported model when configuring context. The examples below use Astra; enabling large context does not authorize replacing another selected model.
 
@@ -45,7 +42,7 @@ Long-context requests above 272,000 input tokens use the provider's higher long-
 
 ## Required files
 
-`~/.codex/models-api-1m.json` must contain these values for all five model slugs while preserving the rest of each model entry:
+`~/.codex/models-api-1m.json` must contain these values for both `gpt-6.3-astra` and `gpt-6.2-sol` while preserving the rest of each model entry:
 
 ```json
 {
@@ -57,14 +54,17 @@ Long-context requests above 272,000 input tokens use the provider's higher long-
 
 Leave `effective_context_window_percent` absent to use Codex's 95% default, or set it explicitly to the integer `95`. Null, floating-point, or other values are invalid.
 
-Start from the complete native catalogue for the installed Codex release, including its reviewer models: a custom catalogue replaces the built-in catalogue rather than overlaying selected entries. Use every model's genuine metadata and a client satisfying its minimum version. Preserve instructions, tool capabilities, and every safety field, including required review behavior; override only the context and compaction fields above. Never invent Astra metadata or relabel a Sol entry as Astra. The API context contract above supports the direct-provider override; it does not expand ChatGPT entitlement or relax client safety requirements. The preflight validates context and credential delivery, not the provenance of the remaining catalogue metadata.
+A custom catalogue replaces the entire native catalogue. Keep each model's genuine
+metadata, including instructions, tool capabilities, reviewer models and safety
+requirements. The input override applies only to the direct provider. Preflight
+checks context and credential delivery but cannot verify metadata provenance.
 
 The catalogue describes each model's safe maximum. Sessions default to a 500,000-token window
 (Peter, 2026-10-12): step latency roughly doubles from 100k to 300k of context, so lanes run
 smaller unless they need more. The root section of `~/.codex/config.toml` needs:
 
 ```toml
-model = "gpt-6.1-sol"
+model = "gpt-6.3-astra"
 model_provider = "openai_api_direct"
 model_context_window = 500000
 model_auto_compact_token_limit = 400000
@@ -92,21 +92,30 @@ Replace legacy values such as `model_context_window = 1050000` or `922000` at th
 
 ### Profiles
 
-Codex 0.162 profiles are files: `codex -p <name>` layers `~/.codex/<name>.config.toml` over the
-base config (names allow only letters, digits, `_` and `-`). Every host carries four:
+On codex-cli 0.177.3, `codex -p <name>` layers `~/.codex/<name>.config.toml`
+over the base config. Omit `-m` and `model_provider` overrides because CLI flags win.
 
-| Profile | `model` | Context |
+| Profile | `model` | Context and settings |
 |---|---|---|
-| `astra` | `gpt-6-astra` | base 500k |
-| `sol61` | `gpt-6.1-sol` | base 500k |
-| `astra-1m` | `gpt-6-astra` | `922000` window, `700000` compaction, scope `total` |
-| `sol61-1m` | `gpt-6.1-sol` | `922000` window, `700000` compaction, scope `total` |
+| `astra` | `gpt-6.3-astra` | base 500000/400000 |
+| `sol` | `gpt-6.2-sol` | base 500000/400000 |
+| `astra-1m` | `gpt-6.3-astra` | 922000/700000, scope `total` |
+| `sol-1m` | `gpt-6.2-sol` | 922000/700000, scope `total` |
+| `ultrafast` (optional) | `gpt-6.2-sol` | base 500000/400000, `model_reasoning_effort = "high"`, `service_tier = "ultrafast"` |
 
-Each profile also sets `model_provider = "openai_api_direct"`. Any profile that sets context keys
-must pin that provider and use 500000/400000 or 922000/700000; the preflight enforces this for
-every `*.config.toml`. Use a `-1m` profile only for work that needs a whole-repo context.
+Pin `model_provider = "openai_api_direct"` in the four standard profiles.
+Any profile with context keys must pin that provider and use a valid window/compaction
+pair from the table. Reserve `-1m` for whole-repo work. For requested Ultrafast,
+pass the [compaction cap](../codex-first/references/launch-details.md) at launch.
 
-Before modifying a host, back up both config files to date-stamped sibling files. Do not replace unrelated project, plugin, MCP, notification, approval, model-selection, or reasoning settings.
+### Rebuild for a new Codex release
+
+1. Back up `config.toml`, `models-api-1m.json` and each `*.config.toml` to date-stamped siblings in `~/.codex`.
+2. Use `codex update` if needed (minimum 0.177.3). Start from the complete output of `codex debug models --bundled`. Drop slugs the release no longer ships.
+3. Match by slug. Carry forward the host's existing context overrides and `ultrafast` entries for surviving models. Set the three values above to 922000/922000/700000 on both current direct models.
+4. Of the current models, add `ultrafast` only to `gpt-6.2-sol`. Keep `gpt-6.3-astra` at `priority` only. The direct Responses probe on 2026-12-12 returned `fast` for `priority` on both, served `ultrafast` on Sol and rejected it with HTTP 400 on Astra.
+5. Migrate the profiles to the table above, remove superseded versioned Sol profiles and update the root pin within its family. Preserve unrelated settings.
+6. Run [preflight](#api-credential-delivery) and [verify fresh launches](#verification). Confirm there are no missing metadata or unadvertised tier warnings.
 
 ## API credential delivery
 
@@ -127,13 +136,15 @@ Use `$one-password` before handling the API key. The canonical value is the `OPE
 
 The Keychain item should allow `/usr/bin/security`. A Keychain read normally produces no prompt. A login Keychain locked after reboot, or a command launched via noninteractive SSH, can fail with error 36 (`User interaction is not allowed`). Do not work around that failure with a plaintext file or a long-lived secret daemon: unlock the host from its local graphical session, install the item there, then use Codex from that local session.
 
-Before the first fresh or resumed Codex launch on a configured machine, run the secret-safe preflight. It validates the direct-provider config, safe input and compaction values, all five catalogue entries, helper executable, and non-empty helper delivery without printing the credential or helper stderr:
+Before the first fresh or resumed Codex launch on a configured machine, run the secret-safe preflight. It validates the direct-provider config, safe input and compaction values, the current catalogue entries and profiles, helper executable, and non-empty helper delivery without printing the credential or helper stderr.
 
 ```zsh
 ruby ~/.codex/skills/agent-scripts/codex-huge-context/scripts/preflight.rb
 ```
 
-Do not mark a rollout complete or launch Codex when this fails. With `requires_openai_auth = false`, a missing Keychain delivery copy cannot fall back to the normal Codex login: the direct provider can reach `api.openai.com/v1/responses` without a bearer header and surface an opaque HTTP 401 instead. The preflight fails earlier with the bootstrap action needed. An unset `GITHUB_PAT_TOKEN` warning is independent and non-blocking for inference; it explains a concurrent GitHub MCP startup failure but must not be confused with OpenAI API authentication.
+Missing current catalogue entries, missing standard profiles and older same-family pins warn so unattended hosts can keep running during migration. Refresh the host before marking rollout complete. Unsafe provider or context settings remain errors. Do not launch Codex when preflight fails.
+
+With `requires_openai_auth = false`, a missing Keychain delivery copy cannot fall back to the normal Codex login: the direct provider can reach `api.openai.com/v1/responses` without a bearer header and surface an opaque HTTP 401 instead. The preflight fails earlier with the bootstrap action needed. An unset `GITHUB_PAT_TOKEN` warning is independent and non-blocking for inference; it explains a concurrent GitHub MCP startup failure but must not be confused with OpenAI API authentication.
 
 The preflight's provider check is not cosmetic. A machine with the direct provider table and million-token catalogue present but root `model_provider = "openai"` is broken, even when every numeric value is otherwise correct.
 
@@ -161,7 +172,9 @@ If it reports API-key login and the host needs Gmail, Calendar, or similar conne
 
 ## Fresh, resumed, and shared-server sessions
 
-`-m gpt-6-astra` selects a model, not a provider. Fresh sessions read the root `model_provider`; session metadata then records the chosen provider. `codex exec resume` does not reuse it: on codex-cli 0.164.0 it runs on the provider in force at resume time, root config or `-c model_provider=…` (verified 2026-11-23), so pass the provider on every exec resume.
+`-m gpt-6.3-astra` selects the model. Fresh sessions and `codex exec resume` use
+the provider in force at launch. Repeat the direct provider override on resume
+or use a profile that pins it.
 
 Codex TUI sessions can reuse `~/.codex/app-server-control/app-server-control.sock`. A shared app server retains the configuration it loaded at startup, so changing files on disk does not update sessions attached to an older server. After changing context or authentication configuration:
 
@@ -180,7 +193,7 @@ Peter's current personal Mac scope is MacBook Pro; the London and two San Franci
 
 - config and catalogue backups;
 - root safe input, compaction threshold, and scope;
-- all five catalogue entries and their context values;
+- both current catalogue entries and their context values;
 - preflight result in the intended local user session;
 - `codex login status`, without showing any credential;
 - direct API probe result;
@@ -195,15 +208,15 @@ Run these in the intended local user session:
 ```zsh
 ruby ~/.codex/skills/agent-scripts/codex-huge-context/scripts/preflight.rb
 codex login status
-jq -r '.models[] | select(.slug == "gpt-6-astra" or .slug == "gpt-6.1-sol") | [.slug, .context_window, .max_context_window, .auto_compact_token_limit] | @tsv' ~/.codex/models-api-1m.json
+jq -r '.models[] | select(.slug == "gpt-6.3-astra" or .slug == "gpt-6.2-sol") | [.slug, .context_window, .max_context_window, .auto_compact_token_limit] | @tsv' ~/.codex/models-api-1m.json
 codex exec --skip-git-repo-check 'Reply with exactly: direct-api-safe-context-ok' </dev/null
 ```
 
 Then probe each profile (`codex exec --skip-git-repo-check -p <name> ...`) and read
 `model_context_window` from the fresh rollout's `task_started` event: 475000 for the base,
-`astra` and `sol61`; 875900 for `astra-1m` and `sol61-1m`.
+`astra` and `sol`; 875900 for `astra-1m` and `sol-1m`.
 
-Expect a successful preflight, `922000`, `922000`, and `700000` for every catalogue model, ChatGPT login for connector-capable hosts, and the exact probe response. A successful direct API probe does not prove connector OAuth; confirm `codex login status` separately.
+Expect a successful preflight, `922000`, `922000`, and `700000` for both current direct models, ChatGPT login for connector-capable hosts, and the exact probe response. A successful direct API probe does not prove connector OAuth; confirm `codex login status` separately.
 
 For final TUI proof, send the prompt text and Enter as separate terminal actions. Do not treat echoed input as the model's response.
 

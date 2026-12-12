@@ -7,20 +7,20 @@ description: "Oracle second-model review: bundle prompts/files, debug, refactor,
 
 Oracle bundles your prompt + selected files into one “one-shot” request so another model can answer with real repo context (API or browser automation). Treat outputs as advisory: verify against the codebase + tests.
 
-## Main use case (browser, GPT‑5.5 Pro)
+## Browser reviews with GPT Pro
 
-Default workflow here: `--engine browser` with GPT‑5.5 Pro in ChatGPT. This is the “human in the loop” path: it can take ~10 minutes to ~1 hour; expect a stored session you can reattach to.
+Use `--engine browser` with the latest GPT Pro in ChatGPT. Reviews can take 10 minutes to an hour. Oracle saves the session so you can reattach.
 
 Recommended defaults:
 - Engine: browser (`--engine browser`)
-- Model: GPT‑5.5 Pro (either `--model gpt-5.5-pro` or a ChatGPT picker label like `--model "5.5 Pro"`)
+- Model: set `CHATGPT_MODEL` to the exact picker label for the newest GPT Pro available in ChatGPT and pass `--model "$CHATGPT_MODEL"`
 - Attachments: directories/globs + excludes; avoid secrets.
 
 ## Golden path (fast + reliable)
 
 1. Pick a tight file set (fewest files that still contain the truth).
 2. Preview what you’re about to send (`--dry-run` + `--files-report` when needed).
-3. Run in browser mode for the usual GPT‑5.5 Pro ChatGPT workflow; use API only when you explicitly want it.
+3. Run in browser mode for ChatGPT Pro. Use the API only on explicit request.
 4. If the run detaches/timeouts: reattach to the stored session (don’t re-run).
 
 ## Commands (preferred)
@@ -40,7 +40,7 @@ Recommended defaults:
   - Use when CLI startup or time-to-first-output feels slow; inspect `first-output` and `exit`.
 
 - Browser run (main path; long-running is normal):
-  - `npx -y @steipete/oracle --engine browser --model gpt-5.5-pro -p "<task>" --file "src/**"`
+  - `npx -y @steipete/oracle --engine browser --model "$CHATGPT_MODEL" -p "<task>" --file "src/**"`
 
 - Manual paste fallback (assemble bundle, copy to clipboard):
   - `npx -y @steipete/oracle --render --copy -p "<task>" --file "src/**"`
@@ -88,16 +88,16 @@ Recommended defaults:
 
 - API runs require explicit user consent and cost money.
 - Before API runs, check provider readiness without printing secrets:
-  - `oracle doctor --providers --models gpt-5.4,claude-4.6-sonnet,gemini-3-pro`
-  - `oracle --preflight --models gpt-5.4,gemini-3-pro`
-  - `oracle --route --model gpt-5.4`
+  - `oracle doctor --providers --models gpt-6.3-astra,claude-4.6-sonnet,gemini-3-pro`
+  - `oracle --preflight --models gpt-6.3-astra,gemini-3-pro`
+  - `oracle --route --model gpt-6.3-astra`
 - If the user wants first-party OpenAI, pass `--provider openai` or `--no-azure`. This prevents exported Azure env/config from hijacking the route:
-  - `oracle --provider openai --engine api --model gpt-5.5-pro ...`
+  - `oracle --provider openai --engine api --model gpt-6.3-astra ...`
 - For advisory multi-model panels where partial success is useful, use `--allow-partial --write-output <path>` so successful model files and the `<stem>.oracle.json` manifest are easy to recover:
-  - `oracle --models gpt-5.4,claude-4.6-sonnet,gemini-3-pro --allow-partial --write-output /tmp/panel.md -p "<task>"`
+  - `oracle --models gpt-6.3-astra,claude-4.6-sonnet,gemini-3-pro --allow-partial --write-output /tmp/panel.md -p "<task>"`
 - `--timeout 10m` is the normal user-facing API deadline; Oracle derives the HTTP transport timeout unless `--http-timeout` is explicitly set.
 - If the exported `OPENAI_API_KEY` is invalid and the user wants their personal OpenAI key, use `$one-password` in one persistent tmux session. Known item: `API Key - OpenAI - Personal`, field `api_key`. Inject only into the single Oracle command; never print the key:
-  - `OPENAI_API_KEY="$(op item get 'API Key - OpenAI - Personal' --account my.1password.com --fields label=api_key --reveal)" oracle --provider openai --engine api --model gpt-5.5-pro ...`
+  - `OPENAI_API_KEY="$(op item get 'API Key - OpenAI - Personal' --account my.1password.com --fields label=api_key --reveal)" oracle --provider openai --engine api --model gpt-6.3-astra ...`
 - For debugging Oracle itself, prefer the local checkout after pulling `~/Projects/oracle`:
   - `pnpm -C ~/Projects/oracle run build`
   - `node ~/Projects/oracle/dist/scripts/run-cli.js ...`
@@ -106,7 +106,7 @@ Recommended defaults:
 
 - Stored under `~/.oracle/sessions` (override with `ORACLE_HOME_DIR`).
 - Browser runs save durable files under `~/.oracle/sessions/<id>/artifacts/`, including `transcript.md`, Deep Research reports, and downloaded ChatGPT-generated images when available.
-- Runs may detach or take a long time (browser/API + GPT‑5.5 Pro often does). If the CLI times out: don’t re-run; reattach.
+- Runs may detach or take a long time (especially browser runs with GPT Pro). If the CLI times out: don’t re-run; reattach.
   - List: `oracle status --hours 72`
   - Attach: `oracle session <id> --render`
 - Use `--slug "<3-5 words>"` to keep session IDs readable.

@@ -40,10 +40,11 @@ case "$(sed -n "${n}p" "$STUB/plan")" in
   transport) echo "ERROR: stream disconnected before completion"; exit 1 ;;
   unauthorized) echo "ERROR: 401 Unauthorized"; exit 1 ;;
   routemodel) echo "ERROR: {\"type\":\"error\",\"status\":400,\"error\":{\"message\":\"The '$model' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\"}}"; exit 1 ;;
+  bearer) echo "ERROR: 401 Unauthorized: Missing bearer or basic authentication in header"; exit 1 ;;
   authhelper) for i in 1 2 3 4 5; do echo "ERROR: Reconnecting... $i/5"; done
     echo "ERROR: provider auth command \`/x/helper\` exited with status exit status: 1"; exit 1 ;;
   toolnoise) echo "session id: stub"; echo "exec: pnpm foo -C bar"; echo "error: unexpected argument '-C' found"
-    echo "Rate limit reached for $model (from a test log)"; echo "Reconnecting... 2/5 (tool output)"
+    echo "Rate limit reached for gpt-test (from a test log)"; echo "Reconnecting... 2/5 (tool output)"
     echo "doc: list_turns is not supported yet"; echo "doc: Selected model is at capacity"
     echo "doc: model_not_found, not supported when using Codex, provider auth command"; exit 1 ;;
   *) echo "something unexpected"; exit 1 ;;
@@ -58,14 +59,13 @@ setup() { export STUB="$root/stub-$1"; rm -rf "$STUB"; mkdir -p "$STUB"; shift; 
 run() { "$script" "$@" > "$STUB/stdout" 2> "$STUB/stderr"; rc=$?; }
 calls() { cat "$STUB/argv" 2>/dev/null | wc -l | tr -d ' '; }
 argv() { sed -n "${1}p" "$STUB/argv"; }
-direct_sol() { argv "$1" | grep -Fq -- '-m gpt-6.2-sol -c model_provider="openai_api_direct" -c model_reasoning_effort="high" --enable fast_mode -c service_tier="fast"'; }
-saved_astra() { argv "$1" | grep -Fq -- '-m gpt-6.3-astra ' && ! argv "$1" | grep -q model_provider; }
 
 setup dry ok; run --dry-run "$sid"
 check "dry-run exits 0" '[ "$rc" -eq 0 ]'
 check "dry-run resolves cwd from session_meta" 'grep -q "cwd      $root/wt" "$STUB/stdout"'
 check "dry-run runs nothing" '[ "$(calls)" -eq 0 ]'
 check "dry-run shows the primary provider" 'grep -q -- "-m gpt-6.3-astra -c model_provider=\"openai_api_direct\" -c model_reasoning_effort" "$STUB/stdout"'
+check "dry-run shows both saved routes" 'grep -Fq "capacity -> gpt-6.2-sol/fast via the saved provider; unusable route -> gpt-6.3-astra/fast via the saved provider" "$STUB/stdout"'
 
 setup ok ok; run --message "decision: land it" "$sid"
 check "ok exits 0" '[ "$rc" -eq 0 ]'
@@ -76,23 +76,27 @@ check "writes the final message" 'grep -q "final report" "$XDG_STATE_HOME/codex-
 
 setup fallback ratelimit ok; run --message "decision: land it" "$sid"
 check "rate limit then ok exits 0" '[ "$rc" -eq 0 ]'
-check "falls back to 6.2 Sol Fast on the direct API" 'direct_sol 2'
+check "falls back to Sol Fast on the saved provider" 'argv 2 | grep -q "\-m gpt-6.2-sol .*service_tier=\"fast\"" && ! argv 2 | grep -q model_provider'
 check "retry sends continue, not the follow-up again" 'grep -q "rate-limit or transport" "$STUB/stdin.2" && ! grep -q "decision" "$STUB/stdin.2"'
+check "no backoff on first limit" '! grep -q "both models limited" "$STUB/stdout"'
 
 setup flipback ratelimit capacity ok; run "$sid"
 check "both limited then ok exits 0" '[ "$rc" -eq 0 ]'
-check "returns to 6.3 Astra Fast after Sol limit" 'argv 3 | grep -q "\-m gpt-6.3-astra -c model_provider=\"openai_api_direct\" .*service_tier=\"fast\""'
+check "returns to Astra Fast after Sol limit" 'argv 3 | grep -q "\-m gpt-6.3-astra -c model_provider=\"openai_api_direct\" .*service_tier=\"fast\""'
+check "backoff after both limits" 'grep -q "attempt 2: both models limited" "$STUB/stdout"'
 
-setup start-sol ratelimit ok; run --model gpt-6.2-sol "$sid"
-check "starting on 6.2 Sol uses the direct API" 'direct_sol 1'
-check "Sol start switches to Astra" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.3-astra -c model_provider=\"openai_api_direct\" .*service_tier=\"fast\" -o "'
+setup start-sol ratelimit ok; run --model gpt-6.2-sol --tier ultrafast "$sid"
+check "requested ultrafast keeps the 260k compact cap" 'argv 1 | grep -q "\-m gpt-6.2-sol .*service_tier=\"ultrafast\" -c model_auto_compact_token_limit=260000 -o "'
+check "Sol start falls back to Astra" 'argv 2 | grep -q "\-m gpt-6.3-astra -c model_provider=\"openai_api_direct\" .*service_tier=\"fast\" -o "'
 
-setup ultrafast ratelimit ok; run --model gpt-6.1-sol --tier ultrafast "$sid"
-check "requested ultrafast keeps the 260k compact cap" 'argv 1 | grep -q "\-m gpt-6.1-sol .*service_tier=\"ultrafast\" -c model_auto_compact_token_limit=260000 -o "'
-check "limited ultrafast returns to Astra Fast without the cap" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.3-astra -c model_provider=\"openai_api_direct\" .*service_tier=\"fast\" -o "'
+setup badtier ok; run --model gpt-6.3-astra --tier ultrafast "$sid"
+check "Astra refuses ultrafast before launch" '[ "$rc" -eq 2 ] && [ "$(calls)" -eq 0 ] && grep -Fq "gpt-6.3-astra does not support ultrafast" "$STUB/stderr"'
+
+setup retrytier ratelimit ok; CODEX_PRIMARY_TIER=ultrafast run --model gpt-6.2-sol --tier fast "$sid"
+check "retry refuses invalid tier from environment" '[ "$rc" -eq 2 ] && [ "$(calls)" -eq 1 ] && grep -Fq "gpt-6.3-astra does not support ultrafast" "$STUB/stderr"'
 
 setup overloaded overloaded ok; run "$sid"
-check "overloaded switches to direct 6.2 Sol" '[ "$rc" -eq 0 ] && direct_sol 2'
+check "overloaded switches models" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.2-sol"'
 
 setup writer writer ok; run "$sid"
 check "active-writer refusal exits 4" '[ "$rc" -eq 4 ] && [ "$(calls)" -eq 1 ]'
@@ -107,42 +111,32 @@ setup transport transport ok; run "$sid"
 check "transport retry keeps the model" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.3-astra -c model_provider"'
 
 setup unauthorized unauthorized ok; run "$sid"
-check "401 keeps 6.3 Astra and drops the provider flag" '[ "$rc" -eq 0 ] && [ "$(calls)" -eq 2 ] && argv 1 | grep -Fq -- "-m gpt-6.3-astra -c model_provider=\"openai_api_direct\"" && saved_astra 2'
-
-setup solroute capacity authhelper ok; run "$sid"
-check "route failure on direct 6.2 Sol returns to saved 6.3 Astra" '[ "$rc" -eq 0 ] && direct_sol 2 && saved_astra 3'
+check "401 keeps 6.3 Astra and drops the provider flag" '[ "$rc" -eq 0 ] && [ "$(calls)" -eq 2 ] && argv 1 | grep -Fq -- "-m gpt-6.3-astra -c model_provider=\"openai_api_direct\"" && argv 2 | grep -Fq -- "-m gpt-6.3-astra " && ! argv 2 | grep -q model_provider'
 
 setup routemodel routemodel ok; run --message "decision: land it" "$sid"
-check "unservable primary continues on 6.3 Astra via the saved provider" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.3-astra -c model_reasoning_effort=\"high\" --enable fast_mode -c service_tier=\"fast\" -o " && ! argv 2 | grep -q model_provider'
+check "unservable primary continues on Astra via the saved provider" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.3-astra -c model_reasoning_effort=\"high\" --enable fast_mode -c service_tier=\"fast\" -o " && ! argv 2 | grep -q model_provider'
 check "route retry sends continue, not the follow-up again" 'grep -q "rate-limit or transport" "$STUB/stdin.2" && ! grep -q "decision" "$STUB/stdin.2"'
 
-setup authhelper authhelper ok; CODEX_PRIMARY_MODEL=gpt-6-astra run "$sid"
-check "provider auth failure keeps the overridden primary on the saved route, not transport" '[ "$rc" -eq 0 ] && [ "$(calls)" -eq 2 ] && argv 2 | grep -q "\-m gpt-6-astra" && ! argv 2 | grep -q model_provider && grep -q "provider route unusable" "$STUB/stdout"'
+setup authhelper authhelper ok; run "$sid"
+check "provider auth failure is a route failure, not transport" '[ "$rc" -eq 0 ] && [ "$(calls)" -eq 2 ] && argv 2 | grep -q "\-m gpt-6.3-astra" && ! argv 2 | grep -q model_provider && grep -q "provider route unusable" "$STUB/stdout"'
 
-setup routeoverride routemodel ok; CODEX_ROUTE_FALLBACK_MODEL=gpt-6-astra run "$sid"
-check "explicit route fallback overrides the primary on the saved provider" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6-astra" && ! argv 2 | grep -q model_provider'
+setup bearer bearer ok; run "$sid"
+check "401 retries Astra on the saved provider" '[ "$rc" -eq 0 ] && argv 2 | grep -q -- "-m gpt-6.3-astra" && ! argv 2 | grep -q model_provider'
+
+setup routeoverride routemodel ok; CODEX_ROUTE_FALLBACK_MODEL=gpt-6.2-sol run "$sid"
+check "explicit route fallback overrides the primary on the saved provider" '[ "$rc" -eq 0 ] && argv 2 | grep -q "\-m gpt-6.2-sol" && ! argv 2 | grep -q model_provider'
 
 setup routeonce routemodel routemodel ok; run "$sid"
 check "route fallback happens once, then stays unclassified" '[ "$rc" -eq 1 ] && [ "$(calls)" -eq 2 ]'
 
-setup routecap routemodel ratelimit capacity ok
-printf '%s\n' '#!/bin/sh' 'echo "$1" >> "$STUB/sleeps"' > "$STUB/sleep"
-chmod +x "$STUB/sleep"
-PATH="$STUB:$PATH" CODEX_RESUME_BACKOFF=7 run "$sid"
-check "after route failure all attempts stay on saved 6.3 Astra" '[ "$rc" -eq 0 ] && saved_astra 2 && saved_astra 3 && saved_astra 4'
-check "each saved-route limit sleeps with growing backoff" '[ "$(paste -sd, - < "$STUB/sleeps")" = "7,14" ]'
+setup routecap routemodel ratelimit capacity ok; run "$sid"
+check "after a route fallback, capacity flips between Sol and Astra" '[ "$rc" -eq 0 ] && argv 3 | grep -q "\-m gpt-6.2-sol" && argv 4 | grep -q "\-m gpt-6.3-astra" && ! argv 4 | grep -q model_provider'
 
-setup explicit61 routemodel ok; run --model gpt-6.1-sol "$sid"
-check "explicit 6.1 Sol uses the saved provider and gets no route fallback" '[ "$rc" -eq 1 ] && [ "$(calls)" -eq 1 ] && ! argv 1 | grep -q model_provider'
+setup explicit-sol routemodel ok; run --model gpt-6.2-sol "$sid"
+check "non-primary model uses the saved provider and gets no route fallback" '[ "$rc" -eq 1 ] && [ "$(calls)" -eq 1 ] && ! argv 1 | grep -q model_provider'
 
-setup noprovider capacity ok; CODEX_PRIMARY_PROVIDER="" run "$sid"
-check "empty primary provider leaves the fallback on the direct API" '[ "$rc" -eq 0 ] && saved_astra 1 && direct_sol 2'
-
-setup customfallback capacity ok; CODEX_FALLBACK_PROVIDER=custom_direct run "$sid"
-check "custom fallback provider only applies to Sol" '[ "$rc" -eq 0 ] && argv 1 | grep -Fq -- "-m gpt-6.3-astra -c model_provider=\"openai_api_direct\"" && argv 2 | grep -Fq -- "-m gpt-6.2-sol -c model_provider=\"custom_direct\""'
-
-setup savedfallback capacity ok; CODEX_FALLBACK_MODEL=gpt-6.1-sol CODEX_FALLBACK_PROVIDER="" run "$sid"
-check "empty fallback provider uses the saved route for an explicit fallback" '[ "$rc" -eq 0 ] && argv 1 | grep -q model_provider && argv 2 | grep -Fq -- "-m gpt-6.1-sol " && ! argv 2 | grep -q model_provider'
+setup noprovider ok; CODEX_PRIMARY_PROVIDER="" run "$sid"
+check "empty CODEX_PRIMARY_PROVIDER keeps the saved provider" '[ "$rc" -eq 0 ] && ! argv 1 | grep -q model_provider'
 
 setup toolnoise toolnoise ok; run "$sid"
 check "tool output that mimics codex errors stays unclassified" '[ "$rc" -eq 1 ] && [ "$(calls)" -eq 1 ]'

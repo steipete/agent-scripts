@@ -71,7 +71,7 @@ Use for deeper Twitter data analysis beyond what `bird` provides.
 ---
 
 ## oracle 🧿
-Hand prompts + files to other AIs (GPT-5 Pro, etc.).
+Hand prompts and files to other models for review.
 
 **Usage**: `npx -y @steipete/oracle --help` (run once per session to learn syntax)
 

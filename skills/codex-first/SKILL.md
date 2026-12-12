@@ -7,54 +7,47 @@ description: "Claude Code / OpenClaw-on-Claude work routing: delegate hands-on w
 
 ## Launch flags — read first, copy verbatim
 
+Always use the newest generation in each model family (Peter, 2026-12-12).
+As of 2026-12-12 the current models are GPT-6.3 Astra (`gpt-6.3-astra`),
+GPT-6.2 Sol (`gpt-6.2-sol`), GPT-6.1 Terra (`gpt-6.1-terra`), GPT-6 Luna
+(`gpt-6-luna`) and GPT-6 Cyber (`gpt-6-cyber`). Refresh this list as models ship.
+
 Default every Codex worker, **fresh or resumed**, to **GPT-6.3 Astra, high
-reasoning, on the direct-API provider** (Peter, 2026-12-12: "use astra 6.3 for any new
-coding"), with the Fast tier flags (`service_tier="fast"`, sent as API `priority`; Peter,
-2026-10-30). Pass all of them unless the user requests an override.
+reasoning, Fast, on the direct-API provider** (Peter, 2026-12-12). Pass all
+flags unless the user requests an override.
 
 ```bash
 # fresh
 codex exec --yolo -C "$WT" \
   -m gpt-6.3-astra -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' \
-  -o "$OUT" - < "$ORDER"
+  -o "$OUT" - < "$ORDER" 2>"$LOG"
 # resume: pass the same flags again; resume inherits none of them, not even the provider
 codex exec resume "$SID" --dangerously-bypass-approvals-and-sandbox \
   -m gpt-6.3-astra -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' -o "$OUT" -
 ```
 
-- Verified 2026-12-12 with codex-cli 0.177.3: 6.3 Astra answers on both the direct-API provider
-  and the saved ChatGPT route. That CLI warns that 6.3 Astra uses fallback model metadata and
-  that `fast`/`ultrafast` are not advertised for it, then omits the tier, so it runs at the
-  standard tier. Both warnings are expected; keep the Fast flags so the tier applies once the
-  catalog advertises it. `codex exec resume` uses the provider in force at resume time, not the
-  session's recorded one: pass the provider flag on every resume.
-- **Route fallback:** the direct provider unusable (access error, `provider auth command …
-  exited`, 401/`Missing bearer`) → run the same order on **GPT-6.3 Astra, high, Fast** over the
-  saved route (drop the provider flag) and say so in the report. Never repair credentials ad hoc.
-  `scripts/codex-resume` does this switch automatically.
-- Minimum model: 6.2 Sol (Peter, 2026-12-12). Never launch or fall back to 6.1 Sol or older
-  unless the user asks (for example for Ultrafast, below). 6.2 Sol is API-only here (the ChatGPT
-  route answers 400 `model_not_found`), so it always needs `-c 'model_provider="openai_api_direct"'`.
-- Old Codex CLIs silently omit tiers they do not know (codex-cli 0.147 on Team warned
-  `not advertised` and sent no tier); keep the CLI current. Verified on Team with 0.166.0,
-  2026-10-30.
-- Ultrafast only on request, and only on 6.1 Sol (not advertised for 6.2): use `-m gpt-6.1-sol`
-  on a route whose catalog lists the tier (launch details), swap in
-  `-c 'service_tier="ultrafast"'`, and add `-c 'model_auto_compact_token_limit=260000'`. It is served up to ~282k prompt tokens, flaky at
-  288–294k, and silently `fast` at ≥300k (measured 2026-10-13); the 260k cap keeps it there.
-  Rollouts record only the requested tier; prove the served tier with a direct probe
-  (`response.service_tier`). Details: [launch details](references/launch-details.md).
-- Context: workers get the base 500k window. Only when the order needs a whole-repo context,
-  launch with `-p sol61-1m` (or `-p astra-1m`) **instead of** the `-m`/`model_provider` flags:
-  CLI overrides beat the profile, and those profiles pin 6.1 Sol/Astra on the direct provider
-  because the 1M catalogue has no genuine 6.2 entry yet. Both sit below the 6.2 Sol minimum, so
-  use them only when the user asks for 1M context. See `$codex-huge-context`.
-- Copy all model/provider/reasoning/tier flags into wrappers; override only on user request.
-  Verify launch arguments (`fast` default; requested `ultrafast` is valid on 6.1 Sol).
+- Use codex-cli ≥0.177.3 for genuine model metadata and Fast. An older CLI or stale
+  catalogue can cause fallback metadata warnings and drop Fast. Run `codex update`
+  and [rebuild the catalogue](../codex-huge-context/SKILL.md#rebuild-for-a-new-codex-release).
+  6.3 Astra and 6.2 Sol work on the direct API
+  and ChatGPT routes (verified 2026-12-12 on 0.177.3).
+- **Route fallback.** For a direct-provider access error, provider auth command
+  failure, 401 or `Missing bearer`, keep **GPT-6.3 Astra, high, Fast** and drop
+  the provider flag to use the saved route. Report the switch. Never repair
+  credentials ad hoc. `scripts/codex-resume` makes this switch once.
+- **Ultrafast only on request.** Use `-m gpt-6.2-sol` with
+  `-c 'service_tier="ultrafast"'` or use `-p ultrafast`. Add
+  `-c 'model_auto_compact_token_limit=260000'` to either launch. The cap comes
+  from measurements on 6.1 Sol (2026-10-13) and remains unverified on 6.2 Sol.
+  Astra 6.3 rejects Ultrafast with HTTP 400. See [launch details](references/launch-details.md).
+- **Whole-repo context.** Workers default to 500k. For a larger window, use
+  `-p astra-1m` (6.3 Astra) or `-p sol-1m` (6.2 Sol) in place of both `-m`
+  and `model_provider`. CLI overrides beat profiles. See `$codex-huge-context`.
+- Copy the model, provider, reasoning and tier flags into wrappers and verify the launch arguments.
 
-### Security audits and cyber-classifier stops → Daybreak (Peter, 2026-10-15/18; reworked 2026-11-23)
+### Security audits and cyber-classifier stops → Daybreak (Peter, 2026-10-15/18; updated 2026-12-12)
 
 Daybreak is a per-request access program (`access_programs.cyber`), not a model. The
 `gpt-daybreak-{blue,red}-latest` aliases are retired (404 `model_not_found`). Entitlement belongs
@@ -62,7 +55,7 @@ to the API project; selecting a program grants nothing.
 
 - Security audit lanes (threat models, injection/secret-exposure audits, permission inventories,
   security review of hardening diffs) launch on **Red** from the start (Peter 2026-10-18: "use
-  daylight red model for security audits"). Implementation workers stay on the default model (6.3 Astra) at Standard.
+  daylight red model for security audits"). Implementation workers use 6.3 Astra with Standard cyber access and Fast service.
 - Worker stops with `This content was flagged for possible cybersecurity risk` → resume the same
   session on **Blue** with the same model; still flagged → resume on **Red** (Peter: "use
   daybreak red if you hit a blocker with regular models"). Don't rephrase to dodge the classifier
@@ -72,54 +65,46 @@ to the API project; selecting a program grants nothing.
 CYBER=(-c 'model_provider="openai_api_direct"' -c 'model_providers.openai_api_direct.capabilities.cyber_access_programs=true')
 # Blue: same model, reduced refusals
 codex exec resume "$SID" --dangerously-bypass-approvals-and-sandbox -m gpt-6.3-astra "${CYBER[@]}" \
-  --cyber-access-program daybreak_blue -c 'model_reasoning_effort="high"' -o "$OUT" -
+  --cyber-access-program daybreak_blue -c 'model_reasoning_effort="high"' \
+  --enable fast_mode -c 'service_tier="fast"' -o "$OUT" -
 # Red: purpose-trained cyber model (audits, or Blue still flagged)
 codex exec --yolo -C "$WT" -m gpt-6-cyber "${CYBER[@]}" \
   --cyber-access-program daybreak_red -c 'model_reasoning_effort="high"' -o "$OUT" - < "$ORDER"
 ```
 
-- Needs codex-cli ≥0.171.0. On the custom direct provider, Codex **silently drops**
+- Verified on codex-cli 0.177.3 (2026-12-12). On the custom direct provider, Codex **silently drops**
   `--cyber-access-program` unless the provider declares `capabilities.cyber_access_programs = true`
   (the `-c` above, or the same key in `~/.codex/config.toml`), and the turn runs at Standard.
   Prove a new host once: `-m gpt-6-cyber --cyber-access-program standard` must fail with
   400 `invalid_access_program`; success means the program never reached the API.
 - `-c daybreak=true` and `/daybreak` refuse custom-auth providers; use `--cyber-access-program`.
-- `daybreak_blue` goes on mainline models (6.2/6.1/6 Sol, Astra, Terra, Luna); `daybreak_red` only on
-  cyber models (`gpt-6-cyber`, `gpt-5.6-cyber`). A mismatch returns 400 `invalid_access_program`
-  naming the right program. Omitted, `gpt-6.2-sol` runs at Standard.
+- `daybreak_blue` accepts 6.3 Astra, 6.2 Sol, 6.1 Terra and 6 Luna. Use `gpt-6-cyber` for
+  `daybreak_red`. A mismatch returns 400 `invalid_access_program`. With the program
+  omitted, `gpt-6.3-astra` runs at Standard cyber access.
 - Launch Red without the Fast flags. A 403 `access_program_not_enabled` means the key's project
   lacks the program (default projects never have it): use a key from an enabled project.
 - Verify access with benign pings and status codes only; an exploit-writing probe trips the
   classifier.
 
-### Capacity fallback (Peter, 2026-10-12)
+### Capacity fallback (Peter, 2026-12-12)
 
-Org TPM caps apply per model (6.1 Sol: 40M tokens/min, 2026-10-12). Worker or resume fails with
-`Rate limit reached for <model> ... tokens per min (TPM)`, `Selected model is at capacity`, or
-`overloaded` → resume that same session on **GPT-6.2 Sol, high, Fast, on the direct-API provider**
-immediately; no waiting loop. Never fall back below 6.2 Sol (Peter, 2026-12-12: "6.2 sol at least").
-(Before 2026-12-12 the default was Sol and this fallback was Astra; Peter, 2026-10-12: "use astra
-if sol has rate limits". With 6.3 Astra as the default, Sol is the other family.)
+Use Sol if Astra is limited. On `Rate limit reached for <model> ... tokens per min (TPM)`,
+`Selected model is at capacity` or `overloaded`, immediately resume the same session on
+**GPT-6.2 Sol, high, Fast** over the saved route. Omit the provider flag.
 
 ```bash
 codex exec resume "$SID" --dangerously-bypass-approvals-and-sandbox \
-  -m gpt-6.2-sol -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
+  -m gpt-6.2-sol -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' -o "$OUT" -
 ```
 
-- 6.2 Sol is API-only (the ChatGPT route answers 400 `model_not_found`), so the fallback always
-  carries the provider flag. If the direct provider itself is unusable, only 6.3 Astra over the
-  saved route remains: back off and retry on it rather than dropping to an older model.
-- Resuming across Sol and Astra keeps the thread (verified 2026-10-12: Sol-created session resumed on Astra and replied).
-  Fresh orders at capacity: same flags with `codex exec --yolo -C "$WT"`; a fresh launch that dies
-  on capacity already has a session id in stderr (`session id: …`) — resume that, don't relaunch.
-- Back off only when 6.3 Astra and 6.2 Sol are both limited; then alternate with growing sleeps.
-- Wrapper retry triggers must match all three strings (`rate limit|at capacity|overloaded`);
-  matching only "rate limit" made capacity failures exit instead of falling back.
-- Autoreview at capacity: `--model gpt-6.3-astra --thinking high` (6.3 Astra serves on both routes; the CLI omits Fast for it). If autoreview
-  refuses because its provider/route doesn't match operator config, don't change config — review
-  with a fresh-context subagent (diff + brief) and say so in the PR.
-- New workers still start on 6.3 Astra (direct API); fall back per worker, only on the capacity error.
+- Even a fresh launch that dies on capacity prints `session id: …` in stderr.
+  Resume that session. Start each new order on 6.3 Astra over the direct API.
+- Back off only when both models are limited, then alternate with growing sleeps.
+- Wrapper retry triggers must match all three strings (`rate limit|at capacity|overloaded`).
+- At capacity, retry autoreview with `--model gpt-6.2-sol --thinking high --codex-speed fast`.
+  If the helper refuses a provider mismatch, preserve the operator config and reviewer
+  isolation. Report the refusal.
 - Restarts and recoveries: this skill's `scripts/codex-resume` does the
   fallback, busy check, safe stop, and classified exits ([resume and watchdog](references/resume-and-watchdog.md)).
 
@@ -150,7 +135,7 @@ not hands-on self-delegation. Do not switch review engines merely because the
 parent session is router-backed. This exception takes precedence over the gate
 below.
 
-Use the autoreview helper with `--engine codex` and its own model and route defaults (`$autoreview` owns them) unless the user requests an override. Its `--codex-config 'model_provider="…"'` selector must match the root `model_provider` in `~/.codex/config.toml`; it refuses any other provider. Preserve the helper's reviewer isolation.
+Use the autoreview helper with `--engine codex --model gpt-6.3-astra --thinking high --codex-speed fast` unless the user requests an override. Let `$autoreview` own the route. Its `--codex-config 'model_provider="…"'` selector must match the root `model_provider` in `~/.codex/config.toml`; it refuses any other provider. Preserve the helper's reviewer isolation.
 
 For direct hands-on delegation, use this skill only when the session is running
 on a native Claude model and can run shell commands: Claude Code, or an OpenClaw
@@ -189,7 +174,7 @@ agents on GPT): do not invoke Codex CLI for hands-on self-delegation. Continue t
 instruction that merely mentions `$codex-first`; it does not override the
 autoreview exception above.
 
-The default worker is GPT-6.3 Astra on the direct-API provider. Claude handles specification, judgment, orchestration, and final verification; Codex handles the delegated implementation.
+Claude handles specification, judgment, orchestration, and final verification; Codex handles the delegated implementation.
 
 ## Route
 
@@ -237,7 +222,7 @@ Portfolio/multi-repo work: `$maintainer-orchestrator` instead.
 
 - Run `timeout 8 git --version`; for an Xcode-beta hang, set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in the session and every order.
 - When the saved config selects `openai_api_direct`, run `$codex-huge-context`'s `scripts/preflight.rb` (via `ruby`) before the batch's first fresh/resumed launch. If Keychain delivery fails, stop; never override that saved provider or use ordinary Codex auth.
-- Resume does not inherit the provider: pass it on every launch. Change models only through the documented route and capacity fallbacks, and report each switch.
+- Resume uses the provider in force at launch. Repeat the direct provider flag on primary attempts, omit it for saved-route fallbacks and report each switch.
 - Use repo-scoped `--yolo`, temp-file prompts (never inline quoting), and `-o` results (not JSONL).
 - **OpenClaw agents:** launch each worker as a background exec and poll its `-o`
   file; never block a turn on a long `codex exec`.

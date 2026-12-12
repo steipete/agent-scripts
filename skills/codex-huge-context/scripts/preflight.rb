@@ -8,7 +8,7 @@ require "optparse"
 require "shellwords"
 require "tmpdir"
 
-MODELS = %w[gpt-6-astra gpt-6.1-sol].freeze
+MODELS = { "astra" => "gpt-6.3-astra", "sol" => "gpt-6.2-sol" }.freeze
 # The catalogue carries each model's safe input allowance; the base config and
 # profiles select how much of it a session uses.
 CONTEXT_WINDOW = 922_000
@@ -20,12 +20,10 @@ CONTEXT_PAIRS = [
   [DEFAULT_CONTEXT_WINDOW, DEFAULT_AUTO_COMPACT_TOKEN_LIMIT],
   [CONTEXT_WINDOW, AUTO_COMPACT_TOKEN_LIMIT],
 ].freeze
-PROFILES = {
-  "astra" => ["gpt-6-astra", DEFAULT_CONTEXT_WINDOW],
-  "sol61" => ["gpt-6.1-sol", DEFAULT_CONTEXT_WINDOW],
-  "astra-1m" => ["gpt-6-astra", CONTEXT_WINDOW],
-  "sol61-1m" => ["gpt-6.1-sol", CONTEXT_WINDOW],
-}.freeze
+PROFILES = MODELS.each_with_object({}) do |(family, model), profiles|
+  profiles[family] = [model, DEFAULT_CONTEXT_WINDOW]
+  profiles["#{family}-1m"] = [model, CONTEXT_WINDOW]
+end.freeze
 CONTEXT_KEYS = %w[model_context_window model_auto_compact_token_limit model_auto_compact_token_limit_scope].freeze
 
 class PreflightError < StandardError; end
@@ -98,12 +96,33 @@ def require_value(actual, expected, label)
   raise PreflightError, "#{label} must be #{expected.inspect}"
 end
 
+# Fleet hosts pull skills unattended. Warn on generation lag so workers can run
+# until the host is refreshed, but keep provider and context checks mandatory.
+def validate_model(actual, expected, label)
+  return if actual == expected
+
+  pin = /\Agpt-([56])(?:\.(\d+))?-(astra|sol)\z/.match(actual.to_s)
+  if pin && MODELS[pin[3]] == expected
+    version = [pin[1].to_i, pin[2].to_i]
+    current = expected.scan(/\d+/).map(&:to_i)
+    if (version <=> current).negative?
+      warn "Warning: #{label} still pins #{actual}. Update it to #{expected} per $codex-huge-context."
+      return
+    end
+  end
+
+  require_value(actual, expected, label)
+end
+
 def validate_config(sections)
   root = sections["root"]
   provider = sections["model_providers.openai_api_direct"]
   auth = sections["model_providers.openai_api_direct.auth"]
 
-  raise PreflightError, "model must be one of the 1M catalogue models" unless MODELS.include?(root["model"])
+  expected = MODELS[root["model"].to_s.split("-").last]
+  raise PreflightError, "model must be one of the 1M catalogue models" unless expected
+
+  validate_model(root["model"], expected, "root model")
 
   if root["model_provider"] != "openai_api_direct" && root.key?("model_context_window")
     raise PreflightError,
@@ -148,9 +167,13 @@ def validate_catalog(path)
   models = document["models"]
   raise PreflightError, "model catalogue has no models array" unless models.is_a?(Array)
 
-  MODELS.each do |slug|
+  MODELS.each_value do |slug|
     model = models.find { |entry| entry.is_a?(Hash) && entry["slug"] == slug }
-    raise PreflightError, "model catalogue is missing #{slug}" unless model
+    unless model
+      warn "Warning: model catalogue is missing #{slug}. Update Codex to >=0.177.3 " \
+           "and rebuild the catalogue per $codex-huge-context."
+      next
+    end
 
     require_value(model["context_window"], CONTEXT_WINDOW, "#{slug}.context_window")
     require_value(model["max_context_window"], CONTEXT_WINDOW, "#{slug}.max_context_window")
@@ -202,10 +225,13 @@ def validate_profiles(codex_home)
 
   PROFILES.each do |name, (model, context_window)|
     path = File.join(codex_home, "#{name}.config.toml")
-    raise PreflightError, "profile missing: #{path}" unless File.file?(path)
+    unless File.file?(path)
+      warn "Warning: profile missing: #{path}. Create it for #{model} per $codex-huge-context."
+      next
+    end
 
     root = read_config(path)["root"]
-    require_value(root["model"], model, "#{name} profile model")
+    validate_model(root["model"], model, "#{name} profile model")
     require_value(root["model_provider"], "openai_api_direct", "#{name} profile model_provider")
     require_value(root.fetch("model_context_window", DEFAULT_CONTEXT_WINDOW), context_window,
                   "#{name} profile model_context_window")

@@ -9,11 +9,10 @@ usage() {
 Usage: codex-resume [options] <session-id | codex log with a "session id:" line>
 
 Resumes the session from its recorded cwd with full model/reasoning/tier/provider flags.
-On a rate limit or capacity error it switches models, backing off when both are limited.
-If either flagged provider fails on access or authentication, all remaining attempts
-use the primary model (or CODEX_ROUTE_FALLBACK_MODEL) on the saved provider, backing
-off on every capacity error. Set CODEX_PRIMARY_PROVIDER or CODEX_FALLBACK_PROVIDER
-to an empty string to use the saved provider for that model.
+On a rate limit or capacity error it switches between the primary and fallback
+model; when both are limited it backs off and retries. If the primary's provider
+route is unusable (model access or provider authentication), it continues on the
+same primary model over the saved provider unless CODEX_ROUTE_FALLBACK_MODEL is set.
 
 Options:
   -p, --prompt FILE     follow-up prompt (default: a generic "continue" message)
@@ -22,8 +21,9 @@ Options:
       --log-dir DIR     per-attempt logs (default: directory of --out)
       --cwd DIR         override the session's recorded cwd
       --model M         starting model (default gpt-6.3-astra on openai_api_direct;
-                        capacity fallback gpt-6.2-sol on openai_api_direct)
-      --tier T          requested starting tier (default fast; ultrafast requires explicit --model gpt-6.1-sol)
+                        capacity fallback gpt-6.2-sol, route fallback gpt-6.3-astra,
+                        both on the saved provider)
+      --tier T          starting service tier (default fast; ultrafast only on gpt-6.2-sol)
       --stop            stop a live worker on this session first, then resume
       --force           with --stop: stop even while git/landing commands run
       --max-attempts N  attempts before giving up (default 12)
@@ -42,20 +42,20 @@ stop=0 force=0 dry=0 max_attempts=12
 # A rate limit switches between these two; --model/--tier only pick where the run starts.
 primary_model="${CODEX_PRIMARY_MODEL:-gpt-6.3-astra}" primary_tier="${CODEX_PRIMARY_TIER:-fast}"
 fallback_model="${CODEX_FALLBACK_MODEL:-gpt-6.2-sol}" fallback_tier="${CODEX_FALLBACK_TIER:-fast}"
-# Resume does not inherit the session's provider. 6.2 Sol needs the direct API.
+# Resume does not inherit the session's provider. Pass it on every primary attempt until route failure.
 primary_provider="${CODEX_PRIMARY_PROVIDER-openai_api_direct}"
-fallback_provider="${CODEX_FALLBACK_PROVIDER-openai_api_direct}"
+# Model access or provider-auth failure on that route: continue once on this model, saved provider.
 route_fallback_model="${CODEX_ROUTE_FALLBACK_MODEL:-$primary_model}"
-provider_flag() {
-  local provider=""
-  if [ "$1" = "$primary_model" ]; then
-    provider="$primary_provider"
-  elif [ "$1" = "$fallback_model" ]; then
-    provider="$fallback_provider"
+provider_flag() { # <model>: only the primary model runs on the primary provider
+  if [ "$1" = "$primary_model" ] && [ -n "$primary_provider" ]; then
+    printf '%s\n' -c "model_provider=\"$primary_provider\""
   fi
-  [ -z "$provider" ] || printf '%s\n' -c "model_provider=\"$provider\""
 }
-# Ultrafast is served only below ~280k prompt tokens; compacting at 260k keeps workers on it.
+validate_tier() { # <model> <tier>
+  [ "$2" != ultrafast ] || [ "$1" = gpt-6.2-sol ] ||
+    die "$1 does not support ultrafast here; use --tier fast or --model gpt-6.2-sol --tier ultrafast"
+}
+# Conservative cap from measurements on 6.1 Sol (2026-10-13), unverified on 6.2 Sol.
 # Fast keeps Codex's own compaction unless CODEX_AUTO_COMPACT_TOKEN_LIMIT is set.
 compact_flag() { # <tier>
   local limit="${CODEX_AUTO_COMPACT_TOKEN_LIMIT:-}"
@@ -96,6 +96,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$sid_arg" ] || { usage >&2; exit 2; }
 case "$max_attempts" in ''|*[!0-9]*|0) die "--max-attempts needs a positive number" ;; esac
+validate_tier "$model" "$tier"
 # Validate the follow-up before --stop can end a worker that we then fail to resume.
 [ -z "$prompt_file" ] || [ -r "$prompt_file" ] || die "cannot read prompt file $prompt_file (pass text with --message)"
 
@@ -138,7 +139,7 @@ if [ "$dry" -eq 1 ]; then
   echo "cwd      $cwd"
   echo "live     ${live:-none}"
   echo "start    $model/$tier (reasoning $reasoning); on limit switches $primary_model/$primary_tier <-> $fallback_model/$fallback_tier"
-  echo "route    $primary_model via ${primary_provider:-the saved provider}, $fallback_model via ${fallback_provider:-the saved provider}; unusable route -> only $route_fallback_model/$primary_tier via the saved provider"
+  echo "route    $primary_model via ${primary_provider:-the saved provider}, capacity -> $fallback_model/$fallback_tier via the saved provider; unusable route -> $route_fallback_model/$primary_tier via the saved provider"
   echo "out      $out"
   echo "logs     $log_dir/resume-<utc>-p<pid>-<n>.log"
   echo "command  (cd $cwd && codex exec resume $sid --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m $model $(provider_flag "$model" | tr '\n' ' ')-c model_reasoning_effort=\"$reasoning\" --enable fast_mode -c service_tier=\"$tier\" $(compact_flag "$tier" | tr '\n' ' ')-o $out - < <prompt>)"
@@ -191,6 +192,7 @@ retry_msg="Your previous run stopped on a rate-limit or transport error; the ses
 
 cur_model="$model" cur_tier="$tier" limited_in_a_row=0 backoffs=0 log=""
 for attempt in $(seq 1 "$max_attempts"); do
+  validate_tier "$cur_model" "$cur_tier"
   [ "$attempt" -eq 1 ] || printf '%s\n' "$retry_msg" > "$prompt"
   # The pid keeps concurrent restarts that share a log directory from truncating each other's logs.
   log="$log_dir/resume-$(date -u +%Y%m%dT%H%M%SZ)-p$$-$attempt.log"
@@ -218,22 +220,20 @@ for attempt in $(seq 1 "$max_attempts"); do
   elif [ -n "$used_provider" ] && printf '%s\n' "$tail_text" | grep -Eq "$route_failure"; then
     # Checked before transport: a failing auth helper also prints "Reconnecting... n/5" lines.
     limited_in_a_row=0
-    primary_provider="" fallback_provider=""
-    primary_model="$route_fallback_model" fallback_model="$route_fallback_model"
-    cur_model="$route_fallback_model" cur_tier="$primary_tier"
+    primary_model="$route_fallback_model" primary_provider="" cur_model="$route_fallback_model" cur_tier="$primary_tier"
     echo "codex-resume: attempt $attempt: provider route unusable; continuing on $cur_model/$cur_tier via the saved provider"
   elif printf '%s\n' "$tail_text" | grep -Eq '^ERROR: .*(Rate limit reached for|Selected model is at capacity|[Oo]verloaded)'; then
     limited_in_a_row=$((limited_in_a_row + 1))
     # The capacity error names no model; it always refers to the one this attempt used.
-    if [ "$cur_model" = "$primary_model" ] && [ "$primary_model" != "$fallback_model" ]; then
-      cur_model="$fallback_model" cur_tier="$fallback_tier"
-    else
+    if [ "$cur_model" = "$fallback_model" ]; then
       cur_model="$primary_model" cur_tier="$primary_tier"
+    else
+      cur_model="$fallback_model" cur_tier="$fallback_tier"
     fi
-    if [ "$primary_model" = "$fallback_model" ] || [ "$limited_in_a_row" -ge 2 ]; then
-      # Sleep after each limited round, even with only one model: 1x, 2x, 3x, then 4x.
+    if [ "$limited_in_a_row" -ge 2 ]; then
+      # Growing sleeps while both are limited: 1x, 2x, 3x, then 4x the base.
       backoffs=$((backoffs + 1)); wait_s=$((backoff * (backoffs < 4 ? backoffs : 4)))
-      echo "codex-resume: attempt $attempt: capacity exhausted; retrying on $cur_model/$cur_tier in ${wait_s}s"
+      echo "codex-resume: attempt $attempt: both models limited; retrying on $cur_model/$cur_tier in ${wait_s}s"
       sleep "$wait_s"; limited_in_a_row=0
     else
       echo "codex-resume: attempt $attempt: rate-limited; switching to $cur_model/$cur_tier"
