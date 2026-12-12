@@ -13,15 +13,19 @@ $R --dry-run "$SID"                                 # resolved cwd, live pid, ex
 $R -p "$DELTA_FILE" -o "$OUT" "$SID"                # follow-up from a file (--message "…" inline)
 $R -o "$OUT" "$LOG"                                 # session id read from the fresh run's log
 $R --stop -o "$OUT" "$SID"                          # close a live/hung worker, then resume
-$R --model gpt-6-astra --tier fast -o "$OUT" "$SID" # start on the fallback while Sol is limited
+$R --model gpt-6.1-sol --tier fast -o "$OUT" "$SID" # start on the fallback while Astra is limited
 ```
 
 It owns the traps below so wrappers don't have to:
 
 - **Same session, right place.** Finds the rollout under `$CODEX_HOME/sessions`, resumes from the
   cwd recorded in its `session_meta` (resume has no `-C`), and re-passes model, provider, reasoning,
-  tier, and `-o`. The primary 6.2 Sol runs on `openai_api_direct` (`CODEX_PRIMARY_PROVIDER`; empty
-  keeps the saved provider); every other model runs on the saved provider.
+  tier, and `-o`. The primary defaults to 6.3 Astra (`CODEX_PRIMARY_MODEL`) on `openai_api_direct`
+  (`CODEX_PRIMARY_PROVIDER`; empty keeps the saved provider). Other models use the saved provider.
+- **Requested vs. served tier.** Both models default to high reasoning and Fast flags. Verified
+  2026-12-12: codex-cli 0.177.3 warns that 6.3 Astra uses fallback model metadata and that
+  `fast`/`ultrafast` are not advertised, then omits the tier (standard). Keep the Fast flags so
+  they apply once advertised. [Ultrafast](launch-details.md#optional-ultrafast) is 6.1 Sol only.
 - **Busy check.** A live codex keeps its rollout file open, so `lsof` on it identifies the exact
   worker, whether it started fresh or resumed. Without `--stop` a live session exits 4 instead of
   forking a second writer. `--stop` sends INT, then TERM, then KILL, only to the processes that hold
@@ -31,10 +35,13 @@ It owns the traps below so wrappers don't have to:
   `scripts/pr` checkout once left a zero-byte file on a PR. `--force` overrides.
 - **Route fallback.** On the primary's provider, a 400 `model_not_found`/`not supported when using
   Codex`, an access error, `provider auth command`, `Missing bearer`, `Invalid API key`, or
-  `401 Unauthorized` switches once to 6.1 Sol (Fast) on the saved provider, which then stays the
-  primary. Checked before transport, because a failing auth helper also prints `Reconnecting…`.
+  `401 Unauthorized` drops the provider flag once. The primary model stays the same by default
+  (6.3 Astra works on both routes). `CODEX_ROUTE_FALLBACK_MODEL` can override it. All subsequent
+  attempts use the saved provider. Checked before transport, because a failing auth helper also
+  prints `Reconnecting…`.
 - **Capacity fallback.** `Rate limit reached for …`, `Selected model is at capacity`, or
-  `overloaded` switches between the primary (6.2 Sol) and Astra 6 (both Fast); when
+  `overloaded` switches between the current primary and 6.1 Sol (`CODEX_FALLBACK_MODEL`) on
+  the saved provider. The primary keeps its current route. When
   both are limited it sleeps 180 s, then 360, 540, 720 s between rounds.
   A transport death (`stream disconnected`, exhausted reconnects) retries the same model after 30 s.
   Retries send a short "continue" message; the follow-up is already in the session.
@@ -53,7 +60,7 @@ For follow-up fixes, resume from the repo directory with the same model, reasoni
 ```bash
 (cd <repo> && command codex exec resume <session-id> \
   --dangerously-bypass-approvals-and-sandbox \
-  -m gpt-6.2-sol -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
+  -m gpt-6.3-astra -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' \
   -o /tmp/codex-last.md - <"$P2" 2>/dev/null)
 ```
@@ -102,7 +109,7 @@ For runs you must not babysit, trade the stderr suppression for a log and watch 
 
 ```bash
 command codex exec --yolo -C <repo> \
-  -m gpt-6.2-sol -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
+  -m gpt-6.3-astra -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' \
   -o "$OUT" - <"$P" > "$LOG" 2>&1
 # Claude Code: run the line above as its own Bash run_in_background call

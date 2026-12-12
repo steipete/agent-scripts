@@ -12,7 +12,7 @@ Resumes the session from its recorded cwd with full model/reasoning/tier/provide
 On a rate limit or capacity error it switches between the primary and fallback
 model; when both are limited it backs off and retries. If the primary's provider
 route is unusable (model access or provider authentication), it continues on the
-route fallback over the saved provider.
+same primary model over the saved provider unless CODEX_ROUTE_FALLBACK_MODEL is set.
 
 Options:
   -p, --prompt FILE     follow-up prompt (default: a generic "continue" message)
@@ -20,9 +20,9 @@ Options:
   -o, --out FILE        final message (default: $XDG_STATE_HOME/codex-first/<sid>/last-message.md)
       --log-dir DIR     per-attempt logs (default: directory of --out)
       --cwd DIR         override the session's recorded cwd
-      --model M         starting model (default gpt-6.2-sol on openai_api_direct;
-                        capacity fallback gpt-6-astra; route fallback gpt-6.1-sol)
-      --tier T          starting service tier (default fast for both)
+      --model M         starting model (default gpt-6.3-astra on openai_api_direct;
+                        capacity fallback gpt-6.1-sol on the saved provider)
+      --tier T          requested starting tier (default fast; ultrafast only on gpt-6.1-sol)
       --stop            stop a live worker on this session first, then resume
       --force           with --stop: stop even while git/landing commands run
       --max-attempts N  attempts before giving up (default 12)
@@ -39,13 +39,12 @@ die() { echo "codex-resume: $1" >&2; exit "${2:-2}"; }
 sid_arg="" prompt_file="" message="" out="" log_dir="" cwd=""
 stop=0 force=0 dry=0 max_attempts=12
 # A rate limit switches between these two; --model/--tier only pick where the run starts.
-primary_model="${CODEX_PRIMARY_MODEL:-gpt-6.2-sol}" primary_tier="${CODEX_PRIMARY_TIER:-fast}"
-fallback_model="${CODEX_FALLBACK_MODEL:-gpt-6-astra}" fallback_tier="${CODEX_FALLBACK_TIER:-fast}"
-# 6.2 Sol is API-only: the ChatGPT route answers 400 model_not_found. `codex exec resume` uses the
-# provider in force at resume time, not the session's recorded one, so pass it on every attempt.
+primary_model="${CODEX_PRIMARY_MODEL:-gpt-6.3-astra}" primary_tier="${CODEX_PRIMARY_TIER:-fast}"
+fallback_model="${CODEX_FALLBACK_MODEL:-gpt-6.1-sol}" fallback_tier="${CODEX_FALLBACK_TIER:-fast}"
+# Resume does not inherit the session's provider. Pass it on every primary attempt until route failure.
 primary_provider="${CODEX_PRIMARY_PROVIDER-openai_api_direct}"
-# Model access or provider-auth failure on that route: continue once on this model, saved provider.
-route_fallback_model="gpt-6.1-sol"
+# 6.3 Astra works on both routes, so a route failure need not change models.
+route_fallback_model="${CODEX_ROUTE_FALLBACK_MODEL:-$primary_model}"
 provider_flag() { # <model>: only the primary model runs on the primary provider
   if [ "$1" = "$primary_model" ] && [ -n "$primary_provider" ]; then
     printf '%s\n' -c "model_provider=\"$primary_provider\""
@@ -134,7 +133,7 @@ if [ "$dry" -eq 1 ]; then
   echo "cwd      $cwd"
   echo "live     ${live:-none}"
   echo "start    $model/$tier (reasoning $reasoning); on limit switches $primary_model/$primary_tier <-> $fallback_model/$fallback_tier"
-  echo "route    $primary_model via ${primary_provider:-the saved provider}, others via the saved provider; unusable route -> $route_fallback_model/$primary_tier"
+  echo "route    $primary_model via ${primary_provider:-the saved provider}, others via the saved provider; unusable route -> $route_fallback_model/$primary_tier via the saved provider"
   echo "out      $out"
   echo "logs     $log_dir/resume-<utc>-p<pid>-<n>.log"
   echo "command  (cd $cwd && codex exec resume $sid --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m $model $(provider_flag "$model" | tr '\n' ' ')-c model_reasoning_effort=\"$reasoning\" --enable fast_mode -c service_tier=\"$tier\" $(compact_flag "$tier" | tr '\n' ' ')-o $out - < <prompt>)"

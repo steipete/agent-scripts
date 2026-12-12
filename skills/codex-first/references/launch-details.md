@@ -2,23 +2,34 @@
 
 Read for Ultrafast/interactive launches, catalog checks, or a missing CLI. The [entrypoint](../SKILL.md) owns the gate and default launch flags.
 
-### Optional Ultrafast
+## Default route and tier
 
-Fast (`service_tier="fast"`, sent as API `priority`) is the default tier
-(Peter, 2026-10-30). No tier is advertised for the default 6.2 Sol yet, so Codex
-omits it and 6.2 runs at the standard tier. Ultrafast therefore means 6.1 Sol:
-when the user asks for it, use `-m gpt-6.1-sol`, replace
-`-c 'service_tier="fast"'` with `-c 'service_tier="ultrafast"'`, and add
-`-c 'model_auto_compact_token_limit=260000'` in the fresh/resume recipes. Keep
-high reasoning, `--enable fast_mode`, and the execution policy. Do not promote
-either tier into the base `config.toml`; the launch flags own the tier.
+Start fresh and resumed workers on 6.3 Astra with high reasoning on `openai_api_direct`
+(Peter, 2026-12-12). If the direct route fails on access or authentication, keep 6.3 Astra
+and drop the provider flag. For a rate limit, capacity error, or overload, switch to
+6.1 Sol on the saved provider. Keep high reasoning and the Fast flags on both fallbacks.
+See [resume and watchdog](resume-and-watchdog.md) for retry behavior.
+
+Fast (`service_tier="fast"`, sent as API `priority` when supported) is the default request
+(Peter, 2026-10-30). Verified 2026-12-12: 6.3 Astra works on both routes. On codex-cli
+0.177.3, expect warnings about fallback model metadata and unadvertised `fast`/`ultrafast`
+tiers. The CLI omits the tier, so 6.3 Astra runs at standard. Keep the Fast flags so they
+take effect once the catalog advertises Fast.
 
 For an interactive session, use the same per-launch flags:
 
 ```bash
-codex --no-daemon -m gpt-6.2-sol -c 'model_provider="openai_api_direct"' \
+codex --no-daemon -m gpt-6.3-astra -c 'model_provider="openai_api_direct"' \
   -c 'model_reasoning_effort="high"' --enable fast_mode -c 'service_tier="fast"'
 ```
+
+## Optional Ultrafast
+
+Ultrafast is only for 6.1 Sol, and only on request. Use `-m gpt-6.1-sol`, replace
+`-c 'service_tier="fast"'` with `-c 'service_tier="ultrafast"'`, and add
+`-c 'model_auto_compact_token_limit=260000'` in the fresh/resume recipes. Keep
+high reasoning, `--enable fast_mode`, and the execution policy. Do not promote
+either tier into the base `config.toml`; the launch flags own the tier.
 
 An optional `ultrafast.config.toml` profile in `CODEX_HOME` may instead contain
 the model, high reasoning, and Ultrafast tier; select it with
@@ -48,7 +59,7 @@ P=$(mktemp); cat >"$P" <<'EOF'
 <goal, repo + key paths, constraints ("don't touch X"), non-goals, proof expected, output shape>
 EOF
 command codex exec --yolo -C <repo> \
-  -m gpt-6.2-sol -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
+  -m gpt-6.3-astra -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' \
   -o /tmp/codex-last.md - <"$P" 2>/dev/null
 ```
@@ -74,7 +85,8 @@ command codex exec --yolo -C <repo> \
 
 If the saved configuration selects the `openai_api_direct` route, run `$codex-huge-context`'s `scripts/preflight.rb` (via `ruby`) before the first fresh or resumed launch in the batch. Fail closed if it cannot deliver the Keychain credential; never work around it by overriding the provider or using ordinary Codex authentication.
 
-- `-m` selects the model, not the provider; 6.2 Sol needs `-c 'model_provider="openai_api_direct"'` on every fresh and resumed launch. `codex exec resume` uses the provider in force at resume time, not the session's recorded one (verified on codex-cli 0.164.0, 2026-11-23, both directions: a direct-API session resumed without the flag ran on the ChatGPT route, and a ChatGPT-route session resumed with it ran on the API). Do not silently fall back to another model; use the documented route and capacity fallbacks and report the switch.
+- `-m` selects the model, not the provider. Pass `-c 'model_provider="openai_api_direct"'` on every direct launch. `codex exec resume` uses the provider in force at resume time, not the session's recorded one (verified on codex-cli 0.164.0, 2026-11-23, both directions: a direct-API session resumed without the flag ran on the ChatGPT route, and a ChatGPT-route session resumed with it ran on the API). Report each route or model switch.
+- If requested, 6.2 Sol is API-only here (the ChatGPT route returns 400 `model_not_found`). It also runs at standard because no tier is advertised.
 - `--yolo` is the house default; Codex may run commands/tests freely. Keep prompts scoped to the target repo.
 - If `--yolo` is unavailable—either the CLI rejects the flag or the selected model/backend rejects unrestricted execution—replace it with `--approve-for-me` and retry once. Never pass both. Preserve every other argument and constraint.
 - Prompt via temp file, never inline quoting; read the `-o` result, not the JSONL stream.
