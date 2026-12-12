@@ -34,8 +34,9 @@ codex exec resume "$SID" --dangerously-bypass-approvals-and-sandbox \
   exited`, 401/`Missing bearer`) → run the same order on **GPT-6.3 Astra, high, Fast** over the
   saved route (drop the provider flag) and say so in the report. Never repair credentials ad hoc.
   `scripts/codex-resume` does this switch automatically.
-- Older Sol defaults remain valid on request: 6.2 Sol is API-only here (the ChatGPT route
-  answers 400 `model_not_found`), so it always needs `-c 'model_provider="openai_api_direct"'`.
+- Minimum model: 6.2 Sol (Peter, 2026-12-12). Never launch or fall back to 6.1 Sol or older
+  unless the user asks (for example for Ultrafast, below). 6.2 Sol is API-only here (the ChatGPT
+  route answers 400 `model_not_found`), so it always needs `-c 'model_provider="openai_api_direct"'`.
 - Old Codex CLIs silently omit tiers they do not know (codex-cli 0.147 on Team warned
   `not advertised` and sent no tier); keep the CLI current. Verified on Team with 0.166.0,
   2026-10-30.
@@ -48,7 +49,8 @@ codex exec resume "$SID" --dangerously-bypass-approvals-and-sandbox \
 - Context: workers get the base 500k window. Only when the order needs a whole-repo context,
   launch with `-p sol61-1m` (or `-p astra-1m`) **instead of** the `-m`/`model_provider` flags:
   CLI overrides beat the profile, and those profiles pin 6.1 Sol/Astra on the direct provider
-  because the 1M catalogue has no genuine 6.2 entry yet. See `$codex-huge-context`.
+  because the 1M catalogue has no genuine 6.2 entry yet. Both sit below the 6.2 Sol minimum, so
+  use them only when the user asks for 1M context. See `$codex-huge-context`.
 - Copy all model/provider/reasoning/tier flags into wrappers; override only on user request.
   Verify launch arguments (`fast` default; requested `ultrafast` is valid on 6.1 Sol).
 
@@ -94,24 +96,27 @@ codex exec --yolo -C "$WT" -m gpt-6-cyber "${CYBER[@]}" \
 
 Org TPM caps apply per model (6.1 Sol: 40M tokens/min, 2026-10-12). Worker or resume fails with
 `Rate limit reached for <model> ... tokens per min (TPM)`, `Selected model is at capacity`, or
-`overloaded` → resume that same session on **GPT-6.1 Sol, high, Fast** (saved route, no provider
-flag) immediately; no waiting loop. (Before 2026-12-12 the default was Sol and this fallback was
-Astra; Peter, 2026-10-12: "use astra if sol has rate limits". With 6.3 Astra as the default, Sol
-is the other family.)
+`overloaded` → resume that same session on **GPT-6.2 Sol, high, Fast, on the direct-API provider**
+immediately; no waiting loop. Never fall back below 6.2 Sol (Peter, 2026-12-12: "6.2 sol at least").
+(Before 2026-12-12 the default was Sol and this fallback was Astra; Peter, 2026-10-12: "use astra
+if sol has rate limits". With 6.3 Astra as the default, Sol is the other family.)
 
 ```bash
 codex exec resume "$SID" --dangerously-bypass-approvals-and-sandbox \
-  -m gpt-6.1-sol -c 'model_reasoning_effort="high"' \
+  -m gpt-6.2-sol -c 'model_provider="openai_api_direct"' -c 'model_reasoning_effort="high"' \
   --enable fast_mode -c 'service_tier="fast"' -o "$OUT" -
 ```
 
+- 6.2 Sol is API-only (the ChatGPT route answers 400 `model_not_found`), so the fallback always
+  carries the provider flag. If the direct provider itself is unusable, only 6.3 Astra over the
+  saved route remains: back off and retry on it rather than dropping to an older model.
 - Resuming across Sol and Astra keeps the thread (verified 2026-10-12: Sol-created session resumed on Astra and replied).
   Fresh orders at capacity: same flags with `codex exec --yolo -C "$WT"`; a fresh launch that dies
   on capacity already has a session id in stderr (`session id: …`) — resume that, don't relaunch.
-- Back off only when Astra and Sol are both limited; then alternate with growing sleeps.
+- Back off only when 6.3 Astra and 6.2 Sol are both limited; then alternate with growing sleeps.
 - Wrapper retry triggers must match all three strings (`rate limit|at capacity|overloaded`);
   matching only "rate limit" made capacity failures exit instead of falling back.
-- Autoreview at capacity: `--model gpt-6-astra --thinking high --codex-speed fast`. If autoreview
+- Autoreview at capacity: `--model gpt-6.3-astra --thinking high` (6.3 Astra serves on both routes; the CLI omits Fast for it). If autoreview
   refuses because its provider/route doesn't match operator config, don't change config — review
   with a fresh-context subagent (diff + brief) and say so in the PR.
 - New workers still start on 6.3 Astra (direct API); fall back per worker, only on the capacity error.

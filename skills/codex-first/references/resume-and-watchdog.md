@@ -13,19 +13,23 @@ $R --dry-run "$SID"                                 # resolved cwd, live pid, ex
 $R -p "$DELTA_FILE" -o "$OUT" "$SID"                # follow-up from a file (--message "…" inline)
 $R -o "$OUT" "$LOG"                                 # session id read from the fresh run's log
 $R --stop -o "$OUT" "$SID"                          # close a live/hung worker, then resume
-$R --model gpt-6.1-sol --tier fast -o "$OUT" "$SID" # start on the fallback while Astra is limited
+$R --model gpt-6.2-sol --tier fast -o "$OUT" "$SID" # start on the direct fallback while Astra is limited
 ```
 
 It owns the traps below so wrappers don't have to:
 
 - **Same session, right place.** Finds the rollout under `$CODEX_HOME/sessions`, resumes from the
   cwd recorded in its `session_meta` (resume has no `-C`), and re-passes model, provider, reasoning,
-  tier, and `-o`. The primary defaults to 6.3 Astra (`CODEX_PRIMARY_MODEL`) on `openai_api_direct`
-  (`CODEX_PRIMARY_PROVIDER`; empty keeps the saved provider). Other models use the saved provider.
+  tier, and `-o`. The primary defaults to 6.3 Astra (`CODEX_PRIMARY_MODEL`) and the capacity
+  fallback to 6.2 Sol (`CODEX_FALLBACK_MODEL`). Both `CODEX_PRIMARY_PROVIDER` and
+  `CODEX_FALLBACK_PROVIDER` default to `openai_api_direct`. An empty value uses the saved
+  provider for that model, as does a `--model` outside the pair. The minimum is 6.2 Sol
+  unless the user explicitly requests an older model (Peter, 2026-12-12).
 - **Requested vs. served tier.** Both models default to high reasoning and Fast flags. Verified
   2026-12-12: codex-cli 0.177.3 warns that 6.3 Astra uses fallback model metadata and that
   `fast`/`ultrafast` are not advertised, then omits the tier (standard). Keep the Fast flags so
-  they apply once advertised. [Ultrafast](launch-details.md#optional-ultrafast) is 6.1 Sol only.
+  they apply once advertised. Only on explicit request, use `--model gpt-6.1-sol --tier ultrafast`
+  for [Ultrafast](launch-details.md#optional-ultrafast); the script sets a 260k compact cap.
 - **Busy check.** A live codex keeps its rollout file open, so `lsof` on it identifies the exact
   worker, whether it started fresh or resumed. Without `--stop` a live session exits 4 instead of
   forking a second writer. `--stop` sends INT, then TERM, then KILL, only to the processes that hold
@@ -33,16 +37,17 @@ It owns the traps below so wrappers don't have to:
 - **Never mid-landing.** `--stop` refuses (exit 5) while a descendant runs `scripts/pr`,
   `git push/rebase/merge/cherry-pick/am/commit`, or `gh pr merge/create`; an interrupted
   `scripts/pr` checkout once left a zero-byte file on a PR. `--force` overrides.
-- **Route fallback.** On the primary's provider, a 400 `model_not_found`/`not supported when using
+- **Route fallback.** On either model with a provider flag, a 400 `model_not_found`/`not supported when using
   Codex`, an access error, `provider auth command`, `Missing bearer`, `Invalid API key`, or
-  `401 Unauthorized` drops the provider flag once. The primary model stays the same by default
-  (6.3 Astra works on both routes). `CODEX_ROUTE_FALLBACK_MODEL` can override it. All subsequent
-  attempts use the saved provider. Checked before transport, because a failing auth helper also
-  prints `Reconnecting…`.
+  `401 Unauthorized` drops both provider overrides. All remaining attempts use only
+  `CODEX_ROUTE_FALLBACK_MODEL` (default: the primary, 6.3 Astra) on the saved provider.
+  6.2 Sol is API-only here: the ChatGPT route returns 400 `model_not_found`. Route errors
+  are checked before transport because a failing auth helper also prints `Reconnecting…`.
 - **Capacity fallback.** `Rate limit reached for …`, `Selected model is at capacity`, or
-  `overloaded` switches between the current primary and 6.1 Sol (`CODEX_FALLBACK_MODEL`) on
-  the saved provider. The primary keeps its current route. When
-  both are limited it sleeps 180 s, then 360, 540, 720 s between rounds.
+  `overloaded` switches immediately between 6.3 Astra and 6.2 Sol on the direct API.
+  When both are limited, the script sleeps 180 s, then 360, 540, 720 s between rounds.
+  After route fallback, every capacity error triggers that growing backoff before retrying
+  6.3 Astra on the saved provider.
   A transport death (`stream disconnected`, exhausted reconnects) retries the same model after 30 s.
   Retries send a short "continue" message; the follow-up is already in the session.
 - **Classified exits, no blind retries.** 0 finished; 1 gave up or unclassified failure (read the
