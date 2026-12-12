@@ -9,11 +9,11 @@ Oracle bundles your prompt + selected files into one “one-shot” request so a
 
 ## Browser reviews with GPT Pro
 
-Use `--engine browser` with the latest GPT Pro in ChatGPT. Reviews can take 10 minutes to an hour. Oracle saves the session so you can reattach.
+Use `--engine browser` with the newest GPT Pro in ChatGPT (GPT‑5.5 Pro, the newest Pro model listed by the OpenAI API on 2026-12-12; use a newer Pro once one exists). Reviews can take 10 minutes to an hour. Oracle saves the session so you can reattach.
 
 Recommended defaults:
 - Engine: browser (`--engine browser`)
-- Model: set `CHATGPT_MODEL` to the exact picker label for the newest GPT Pro available in ChatGPT and pass `--model "$CHATGPT_MODEL"`
+- Model: GPT‑5.5 Pro (`--model gpt-5.5-pro`, or a ChatGPT picker label like `--model "5.5 Pro"`)
 - Attachments: directories/globs + excludes; avoid secrets.
 
 ## Golden path (fast + reliable)
@@ -40,7 +40,7 @@ Recommended defaults:
   - Use when CLI startup or time-to-first-output feels slow; inspect `first-output` and `exit`.
 
 - Browser run (main path; long-running is normal):
-  - `npx -y @steipete/oracle --engine browser --model "$CHATGPT_MODEL" -p "<task>" --file "src/**"`
+  - `npx -y @steipete/oracle --engine browser --model gpt-5.5-pro -p "<task>" --file "src/**"`
 
 - Manual paste fallback (assemble bundle, copy to clipboard):
   - `npx -y @steipete/oracle --render --copy -p "<task>" --file "src/**"`
@@ -92,12 +92,12 @@ Recommended defaults:
   - `oracle --preflight --models gpt-6.3-astra,gemini-3-pro`
   - `oracle --route --model gpt-6.3-astra`
 - If the user wants first-party OpenAI, pass `--provider openai` or `--no-azure`. This prevents exported Azure env/config from hijacking the route:
-  - `oracle --provider openai --engine api --model gpt-6.3-astra ...`
+  - `oracle --provider openai --engine api --model gpt-5.5-pro ...`
 - For advisory multi-model panels where partial success is useful, use `--allow-partial --write-output <path>` so successful model files and the `<stem>.oracle.json` manifest are easy to recover:
   - `oracle --models gpt-6.3-astra,claude-4.6-sonnet,gemini-3-pro --allow-partial --write-output /tmp/panel.md -p "<task>"`
 - `--timeout 10m` is the normal user-facing API deadline; Oracle derives the HTTP transport timeout unless `--http-timeout` is explicitly set.
 - If the exported `OPENAI_API_KEY` is invalid and the user wants their personal OpenAI key, use `$one-password` in one persistent tmux session. Known item: `API Key - OpenAI - Personal`, field `api_key`. Inject only into the single Oracle command; never print the key:
-  - `OPENAI_API_KEY="$(op item get 'API Key - OpenAI - Personal' --account my.1password.com --fields label=api_key --reveal)" oracle --provider openai --engine api --model gpt-6.3-astra ...`
+  - `OPENAI_API_KEY="$(op item get 'API Key - OpenAI - Personal' --account my.1password.com --fields label=api_key --reveal)" oracle --provider openai --engine api --model gpt-5.5-pro ...`
 - For debugging Oracle itself, prefer the local checkout after pulling `~/Projects/oracle`:
   - `pnpm -C ~/Projects/oracle run build`
   - `node ~/Projects/oracle/dist/scripts/run-cli.js ...`

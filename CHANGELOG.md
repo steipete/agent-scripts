@@ -8,7 +8,7 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 - codex-first: default fresh and resumed workers to GPT-6.3 Astra with high reasoning and Fast on the direct API. Resume on GPT-6.2 Sol at capacity or keep Astra on the saved route after provider failures. Reserve Ultrafast for Sol on request.
 - codex-huge-context: check the 922k input budget for GPT-6.3 Astra and GPT-6.2 Sol, warn when catalogue or profile updates are pending, and keep unsafe context settings fatal.
-- oracle: use the newest available GPT Pro picker label for browser reviews and GPT-6.3 Astra in OpenAI API examples.
+- oracle: keep GPT-5.5 Pro (newest Pro model) for browser and API reviews and use GPT-6.3 Astra in multi-model panel examples.
 
 - Reject foreign-owned token parents and mutating ACL grants, fail closed when ACL inspection fails, and preserve unrelated read-only/deny ACLs on the shared config directory. Add native macOS regression coverage. Thanks @SebTardif! (#70)
 - Update the CI Bun runtime to 1.4.5.
