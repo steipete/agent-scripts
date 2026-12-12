@@ -82,11 +82,19 @@ verify_op() {
     grep -Fqx "$host_arch"
 }
 
+acl_helper="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/op-path-acl.py"
+
 path_has_acl() {
-  # macOS exposes file ACL entries through ls -e; find has no equivalent predicate.
-  # shellcheck disable=SC2012
-  ls -lde "$1" 2>/dev/null |
-    awk 'NR > 1 { found=1 } END { exit found ? 0 : 1 }'
+  # Missing helpers, unreadable ACLs and unsupported hosts are unsafe.
+  ! /usr/bin/python3 "$acl_helper" check-empty "$1"
+}
+
+config_parent_acl_safe() {
+  /usr/bin/python3 "$acl_helper" check-writes "$1"
+}
+
+strip_write_acl_entries() {
+  /usr/bin/python3 "$acl_helper" strip-writes "$1"
 }
 
 path_mode_exclusively_writable() {
@@ -127,9 +135,13 @@ token_path_ancestors_safe() {
   physical_home=$(cd "$HOME" && pwd -P) || return 1
   [[ "$physical_home" == "${HOME%/}" ]] || return 1
   [[ -d "$config_dir" && ! -L "$config_dir" ]] || return 1
+  [[ "$(stat -f '%u' "$config_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
   path_mode_exclusively_writable "$config_dir" || return 1
+  config_parent_acl_safe "$config_dir" || return 1
   [[ -d "$token_dir" && ! -L "$token_dir" ]] || return 1
-  path_mode_exclusively_writable "$token_dir"
+  [[ "$(stat -f '%u' "$token_dir" 2>/dev/null || true)" == "$(id -u)" ]] || return 1
+  path_mode_exclusively_writable "$token_dir" || return 1
+  ! path_has_acl "$token_dir"
 }
 
 canonical_profile_block() {
@@ -379,6 +391,9 @@ fi
 config_dir_owner=$(stat -f '%u' "$config_dir" 2>/dev/null || true)
 if [[ "$config_dir_owner" != "$(id -u)" ]]; then
   printf 'op-profile: refusing config directory owned by another account: %s\n' "$config_dir" >&2
+  exit 2
+fi
+if ! strip_write_acl_entries "$config_dir"; then
   exit 2
 fi
 chmod go-w "$config_dir"

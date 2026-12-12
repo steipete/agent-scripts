@@ -20,7 +20,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.0
+          bun-version: 1.4.5
 
       - name: Validate skill metadata
         run: scripts/validate-skills
@@ -78,6 +78,7 @@ jobs:
       - name: Test relay doctor and fleet membership (offline, synthetic)
         run: |
           python3 skills/openclaw-relay/scripts/test_doctor_token.py
+          python3 skills/fleet-maintenance/scripts/test_op_profile.py
           node --test skills/fleet-maintenance/scripts/fleet-profile.test.mjs
 
       - name: Test Swift project scanner
@@ -106,3 +107,12 @@ jobs:
           node -e "import('youtube-transcript-plus').then(m => { if (typeof m.YoutubeTranscript?.fetchTranscript !== 'function') process.exit(1); })"
           ./scripts/vtd.js transcript --help
           node --test scripts/vtd.test.mjs
+
+  token-parent-macos:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify native token-parent ownership and ACL handling
+        run: |
+          sudo -n true
+          python3 skills/fleet-maintenance/scripts/test_op_profile.py
