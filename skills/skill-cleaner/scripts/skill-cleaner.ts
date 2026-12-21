@@ -80,7 +80,7 @@ const noLive = args.has("--no-live") || rootOnly;
 const model = argValue("--model", "gpt-5.5");
 const budgetPercent = Number(argValue("--budget-percent", "2"));
 const contextTokensOverride = argValue("--context-tokens", "");
-const charsPerToken = Number(argValue("--chars-per-token", "4"));
+const charsPerToken = numberArg(argValue("--chars-per-token", "4"), 4);
 const maxLogBytes = Number(argValue("--max-log-mb", "300")) * 1024 * 1024;
 const cutoffMs = Date.now() - Math.max(0, months) * 31 * 24 * 60 * 60 * 1000;
 const extraRoots = process.argv
@@ -523,22 +523,18 @@ export function discoverRoots(
         path.join(baseHome, "Projects/agent-scripts/skills"),
         ...roots,
       ];
-  candidates.forEach((root) => {
+  function addRoot(root: string) {
     if (!exists(root)) return;
     const real = fs.realpathSync(root);
     const current = rootsByRealPath.get(real);
     if (!current || root.length < current.length) rootsByRealPath.set(real, root);
-  });
+  }
+  candidates.forEach(addRoot);
   const projects = path.join(baseHome, "Projects");
   if (!exclusive && exists(projects)) {
     for (const entry of fs.readdirSync(projects, { withFileTypes: true })) {
       if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-      const skillRoot = path.join(projects, entry.name, ".agents/skills");
-      if (exists(skillRoot)) {
-        const real = fs.realpathSync(skillRoot);
-        const current = rootsByRealPath.get(real);
-        if (!current || skillRoot.length < current.length) rootsByRealPath.set(real, skillRoot);
-      }
+      addRoot(path.join(projects, entry.name, ".agents/skills"));
     }
   }
   return [...rootsByRealPath.values()].sort();
@@ -606,9 +602,7 @@ function recentLogFiles(): string[] {
   if (exists(history)) files.add(history);
   for (const root of roots) {
     for (const file of walkRecentFiles(root, (candidate) => candidate.endsWith(".jsonl") || candidate.endsWith(".log"), 8)) {
-      try {
-        if (fs.statSync(file).mtimeMs >= cutoffMs) files.add(file);
-      } catch {}
+      files.add(file);
     }
   }
   return [...files].sort();
@@ -836,19 +830,17 @@ function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
   const map = new Map<string, T[]>();
   for (const item of items) {
     const value = key(item);
-    map.set(value, [...(map.get(value) ?? []), item]);
+    const group = map.get(value);
+    if (group) group.push(item);
+    else map.set(value, [item]);
   }
   return map;
 }
 
-function similarity(a: Skill, b: Skill): { description: number; body: number; overall: number } {
+function similarity(a: Skill, b: Skill) {
   const description = jaccard(wordSet(a.description), wordSet(b.description));
   const body = a.bodyHash === b.bodyHash ? 1 : jaccard(wordSet(a.bodyKey), wordSet(b.bodyKey));
-  return {
-    description,
-    body,
-    overall: body * 0.8 + description * 0.2,
-  };
+  return { description, body };
 }
 
 function formatPct(value: number): string {
@@ -863,8 +855,12 @@ function formatNumber(value: number): string {
   return Math.round(value).toLocaleString("en-US");
 }
 
+function byteCost(bytes: number): number {
+  return Math.ceil(bytes / charsPerToken);
+}
+
 function tokenCost(text: string): number {
-  return Math.ceil(Buffer.byteLength(text, "utf8") / 4);
+  return byteCost(Buffer.byteLength(text, "utf8"));
 }
 
 function skillOrderRank(skill: Skill): number {
@@ -909,13 +905,13 @@ function fullLineTokenCost(skill: Skill): number {
 function extraDescriptionCosts(skill: Skill): number[] {
   const minimumLine = renderSkillLine(skill, "");
   const minimumBytes = Buffer.byteLength(`${minimumLine}\n`, "utf8");
-  const minimumCost = Math.ceil(minimumBytes / 4);
+  const minimumCost = byteCost(minimumBytes);
   const costs = [0];
   let prefixBytes = 0;
   for (const char of skill.description) {
     prefixBytes += Buffer.byteLength(char, "utf8");
     const renderedBytes = minimumBytes + prefixBytes + 1;
-    costs.push(Math.ceil(renderedBytes / 4) - minimumCost);
+    costs.push(byteCost(renderedBytes) - minimumCost);
   }
   return costs;
 }
@@ -945,7 +941,7 @@ function codexBudgetedSkillCost(skills: Skill[], budgetTokens: number): {
 
   const minimumTokens = ordered.reduce((sum, skill) => sum + minimumLineTokenCost(skill), 0);
   if (minimumTokens <= budgetTokens) {
-    const remainingByIndex = ordered.map((skill) => [...skill.description].length);
+    const remainingByIndex = ordered.map((skill) => skill.descChars);
     const allocatedByIndex = ordered.map(() => 0);
     const currentExtraCosts = ordered.map(() => 0);
     const extraCostsByIndex = ordered.map(extraDescriptionCosts);
@@ -971,11 +967,11 @@ function codexBudgetedSkillCost(skills: Skill[], budgetTokens: number): {
       renderSkillLine(skill, renderSkillDescriptionPrefix(skill, allocatedByIndex[index] ?? 0))
     );
     const truncatedDescriptionChars = ordered.reduce(
-      (sum, skill, index) => sum + Math.max(0, [...skill.description].length - (allocatedByIndex[index] ?? 0)),
+      (sum, skill, index) => sum + skill.descChars - allocatedByIndex[index],
       0,
     );
     const truncatedDescriptionCount = ordered.filter(
-      (skill, index) => (allocatedByIndex[index] ?? 0) < [...skill.description].length,
+      (skill, index) => allocatedByIndex[index] < skill.descChars,
     ).length;
     return {
       fullTokens,
@@ -1001,7 +997,7 @@ function codexBudgetedSkillCost(skills: Skill[], budgetTokens: number): {
     } else {
       omittedSkills++;
     }
-    const descriptionChars = [...skill.description].length;
+    const descriptionChars = skill.descChars;
     truncatedDescriptionChars += descriptionChars;
     if (descriptionChars > 0) truncatedDescriptionCount++;
   }
@@ -1018,7 +1014,6 @@ function codexBudgetedSkillCost(skills: Skill[], budgetTokens: number): {
 
 function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
   const context = codexModelContext(model);
-  const tokenRatio = numberArg(String(charsPerToken), 4);
   const percent = numberArg(String(budgetPercent), 2);
   const renderedLineChars = skills.reduce((sum, skill) => sum + skill.lineChars, 0);
   const effectiveContextTokens = context.effectivePercent
@@ -1048,7 +1043,7 @@ function skillBudget(skills: Skill[], metadataOverheadTokens = 0): Budget {
     unbudgetedFullTokens: fullTokens,
     minimumTokens,
     budgetedTokens,
-    charsPerToken: tokenRatio,
+    charsPerToken,
     unbudgetedBudgetUsedRatio: fullTokens / budgetTokens,
     budgetedBudgetUsedRatio: budgetedTokens / budgetTokens,
     effectiveBudgetUsedRatio: effectiveBudgetTokens ? budgetedTokens / effectiveBudgetTokens : null,
@@ -1109,6 +1104,7 @@ function render(
   usage: Map<string, Usage>,
   logFiles: string[],
   live: LivePrompt | null,
+  budget: Budget,
 ): string {
   const considered = includeAll ? discovered : selected;
   const roots = groupBy(discovered, (skill) => skill.root);
@@ -1131,7 +1127,6 @@ function render(
     .slice(0, 80);
   const totalLineChars = considered.reduce((sum, skill) => sum + skill.lineChars, 0);
   const totalDescChars = considered.reduce((sum, skill) => sum + skill.descChars, 0);
-  const budget = skillBudget(considered, liveMetadataOverhead(live));
   const lines: string[] = [];
   lines.push("# Skill Cleaner Report", "");
   lines.push(`generated: ${new Date().toISOString()}`);
@@ -1245,7 +1240,7 @@ function main(): void {
         logFiles,
         budget,
       }, null, 2)
-    : render(skills, selectedSkills, usage, logFiles, live);
+    : render(skills, selectedSkills, usage, logFiles, live, budget);
   console.log(output);
 }
 

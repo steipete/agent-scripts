@@ -10,6 +10,7 @@
 // or this skill dir; ~15k files in <10s. Swift: zero-dependency regex/brace-depth scanner.
 // Runs on Node >= 23.6 (type stripping); older Node: `npx tsx map.ts ...`.
 
+import type * as TS from 'typescript';
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -76,22 +77,25 @@ function parseArgs(argv: string[]): Options {
   return opts;
 }
 
-function loadTypescript(repoRoot: string): any {
+type Compiler = typeof import('typescript');
+
+function loadTypescript(repoRoot: string): Compiler {
   for (const from of [join(repoRoot, 'package.json'), import.meta.url]) {
     try {
-      return createRequire(from)('typescript');
+      const compiler = createRequire(from)('typescript');
+      if (typeof compiler.createSourceFile === 'function') return compiler;
     } catch {
       /* try next */
     }
   }
-  console.error('Cannot resolve the `typescript` package from the target repo or the skill directory.');
-  console.error('Fix: run `npm i typescript` in either location.');
+  console.error('Cannot find the TypeScript compiler API in the target repo or the skill directory.');
+  console.error('Run `bun install --frozen-lockfile` in agent-scripts to install the TypeScript 6 parser.');
   process.exit(2);
 }
 
 const opts = parseArgs(process.argv.slice(2));
 // Lazy: a pure-Swift repo must not require the `typescript` package at all.
-let ts: any = null;
+let ts: Compiler;
 
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'out', '.git', 'coverage', 'build', '.next', 'fixtures', '__fixtures__', 'vendor']);
 const TEST_INFRA_DIRS = ['test-support', 'test-helpers', 'e2e', 'test', 'tests', '__tests__', 'testing'];
@@ -141,7 +145,7 @@ function* walk(dir: string): Generator<string> {
 const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const cap = (s: string, n: number): string => (s.length > n ? s.slice(0, n) + '…' : s);
 
-function docFirstLine(node: any, sf: any): string {
+function docFirstLine(node: TS.Node, sf: TS.SourceFile): string {
   if (opts.noDocs) return '';
   const ranges = ts.getLeadingCommentRanges(sf.text, node.getFullStart());
   if (!ranges?.length) return '';
@@ -159,20 +163,23 @@ function docFirstLine(node: any, sf: any): string {
   return line ? cap(line, MAX_DOC) : '';
 }
 
-function sigText(node: any, sf: any): string {
+function sigText(node: TS.SignatureDeclaration & { body?: TS.ConciseBody }, sf: TS.SourceFile): string {
   const end = node.body ? node.body.getStart(sf) : node.getEnd();
   return cap(squash(sf.text.slice(node.getStart(sf), end)), MAX_SIG);
 }
 
-const isExported = (node: any): boolean =>
-  node.modifiers?.some((m: any) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false;
+// Target compilers before TS 4.8 expose modifiers only on the node.
+function hasModifier(node: TS.Node & { modifiers?: readonly TS.ModifierLike[] }, kind: TS.SyntaxKind): boolean {
+  return node.modifiers?.some((modifier) => modifier.kind === kind) ?? false;
+}
 
-const isFnValued = (d: any): boolean =>
-  d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer));
+const isFnValued = (d: TS.VariableDeclaration): d is TS.VariableDeclaration & {
+  initializer: TS.ArrowFunction | TS.FunctionExpression;
+} => !!d.initializer && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer));
 
 // Destructured declarations (`const { a: b, c } = …`) must emit each BOUND name on its own,
 // never `d.name.getText()` — that leaks a raw multi-line `{ … }` literal into the map.
-function boundNames(name: any): string[] {
+function boundNames(name: TS.BindingName): string[] {
   if (ts.isIdentifier(name)) return [name.text];
   const names: string[] = [];
   if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
@@ -183,13 +190,12 @@ function boundNames(name: any): string[] {
   return names;
 }
 
-function classShape(node: any, sf: any): string {
+function classShape(node: TS.ClassDeclaration, sf: TS.SourceFile): string {
   const name = node.name?.text ?? '(anon)';
-  const heritage = node.heritageClauses?.map((h: any) => squash(h.getText(sf))).join(' ') ?? '';
+  const heritage = node.heritageClauses?.map((h) => squash(h.getText(sf))).join(' ') ?? '';
   const members: string[] = [];
   for (const m of node.members) {
-    const mods = m.modifiers?.map((x: any) => x.getText(sf)) ?? [];
-    if (mods.includes('private')) continue;
+    if (hasModifier(m, ts.SyntaxKind.PrivateKeyword)) continue;
     if (ts.isConstructorDeclaration(m)) {
       members.push(squash('constructor' + sf.text.slice(m.parameters.pos - 1, m.body ? m.body.getStart(sf) : m.getEnd())));
     } else if (ts.isMethodDeclaration(m) || ts.isGetAccessorDeclaration(m) || ts.isSetAccessorDeclaration(m)) {
@@ -228,17 +234,13 @@ function emitDense(file: string, entries: DenseEntry[]): void {
   denseDirs.get(dir)!.push(`${base} ${parts.join(' ')}`);
 }
 
-function emitFile(file: string, sf: any): boolean {
+function emitFile(file: string, sf: TS.SourceFile): boolean {
   const lines: string[] = [];
   const dense: DenseEntry[] = [];
-  const importCount = sf.statements.filter((s: any) => ts.isImportDeclaration(s)).length;
 
   for (const st of sf.statements) {
-    const exp = isExported(st);
+    const exp = hasModifier(st, ts.SyntaxKind.ExportKeyword);
     if (opts.mode !== 'full' && !exp && !ts.isExportDeclaration(st)) continue;
-    const tag = exp ? '' : 'internal ';
-    const doc = docFirstLine(st, sf);
-    const suffix = doc && opts.mode !== 'skeleton' ? `  // ${doc}` : '';
 
     if (opts.mode === 'dense') {
       if (ts.isFunctionDeclaration(st) && st.name) dense.push(['fn', st.name.text]);
@@ -266,31 +268,37 @@ function emitFile(file: string, sf: any): boolean {
       else if (ts.isInterfaceDeclaration(st)) lines.push(`interface ${st.name.text}`);
       else if (ts.isTypeAliasDeclaration(st)) lines.push(`type ${st.name.text}`);
       else if (ts.isEnumDeclaration(st)) lines.push(`enum ${st.name.text}`);
-      else if (ts.isVariableStatement(st)) for (const d of st.declarationList.declarations) for (const n of boundNames(d.name)) lines.push(`const ${n}`);
-      else if (ts.isExportDeclaration(st)) lines.push(cap(squash(st.getText(sf)), 120));
+      else if (ts.isVariableStatement(st)) {
+        for (const d of st.declarationList.declarations) {
+          for (const name of boundNames(d.name)) lines.push(`const ${name}`);
+        }
+      } else if (ts.isExportDeclaration(st)) lines.push(cap(squash(st.getText(sf)), 120));
       continue;
     }
 
+    const tag = exp ? '' : 'internal ';
+    const doc = docFirstLine(st, sf);
+    const suffix = doc ? `  // ${doc}` : '';
     if (ts.isFunctionDeclaration(st) && st.name) {
       lines.push(`${tag}${sigText(st, sf)}${suffix}`);
     } else if (ts.isClassDeclaration(st)) {
       lines.push(`${tag}${classShape(st, sf)}${suffix}`);
     } else if (ts.isInterfaceDeclaration(st)) {
       if (opts.mode === 'sigs') {
-        lines.push(`${tag}interface ${st.name.text} { ${st.members.map((m: any) => m.name?.getText(sf) ?? '?').join(', ')} }${suffix}`);
+        lines.push(`${tag}interface ${st.name.text} { ${st.members.map((m) => m.name?.getText(sf) ?? '?').join(', ')} }${suffix}`);
       } else {
         lines.push(`${tag}${cap(squash(st.getText(sf)), MAX_TYPE_BODY)}${suffix}`);
       }
     } else if (ts.isTypeAliasDeclaration(st)) {
       if (opts.mode === 'sigs' && ts.isTypeLiteralNode(st.type)) {
-        lines.push(`${tag}type ${st.name.text} { ${st.type.members.map((m: any) => m.name?.getText(sf) ?? '?').join(', ')} }${suffix}`);
+        lines.push(`${tag}type ${st.name.text} { ${st.type.members.map((m) => m.name?.getText(sf) ?? '?').join(', ')} }${suffix}`);
       } else if (opts.mode === 'sigs') {
         lines.push(`${tag}type ${st.name.text} = ${cap(squash(st.type.getText(sf)), 200)}${suffix}`);
       } else {
         lines.push(`${tag}${cap(squash(st.getText(sf)), MAX_TYPE_BODY)}${suffix}`);
       }
     } else if (ts.isEnumDeclaration(st)) {
-      lines.push(`${tag}enum ${st.name.text} { ${st.members.map((m: any) => m.name.getText(sf)).join(', ')} }${suffix}`);
+      lines.push(`${tag}enum ${st.name.text} { ${st.members.map((m) => m.name.getText(sf)).join(', ')} }${suffix}`);
     } else if (ts.isVariableStatement(st)) {
       for (const d of st.declarationList.declarations) {
         if (!ts.isIdentifier(d.name)) {
@@ -335,6 +343,7 @@ function emitFile(file: string, sf: any): boolean {
     return true;
   }
   if (lines.length === 0) return false;
+  const importCount = sf.statements.filter(ts.isImportDeclaration).length;
   out.push(`## ${relative(opts.repoRoot, file)}  [imports:${importCount}]`);
   out.push(...lines, '');
   symbolTotal += lines.length;
@@ -595,11 +604,12 @@ function swiftVariableNames(rest: string): string[] {
 }
 
 function scanSwiftSource(source: string): SwiftSymbol[] {
-  const maskedLines = maskSwiftNonCode(source).split('\n');
+  const maskedLines = source.split('\n');
   const found: SwiftSymbol[] = [];
   let depth = 0;
-  let topContainer: { name: string; word: string; access: string } | null = null;
-  let pendingContainer: typeof topContainer = null;
+  type Container = { name: string; word: string; access: string };
+  let topContainer: Container | null = null;
+  let pendingContainer: Container | null = null;
   // Only one #if branch exists in compiled source. Branches may open a shared body with
   // different headers (`#if … class V: A { #else class V: B { #endif … }`), so each #else
   // restores the branch-entry depth and #endif adopts the first branch's exit depth —
@@ -657,7 +667,7 @@ function scanSwiftSource(source: string): SwiftSymbol[] {
     // Promote the pending container only at braces after the declaration keyword — a closure
     // in an attribute argument (`@Macro(h: { _ in }) struct Box {`) opens/closes earlier on
     // the line and must not consume the container before its real body brace.
-    const promoteFrom = match ? match[0].length - match[3].length : 0;
+    const promoteFrom = match ? maskedLine.length - match[3].length : 0;
     for (let charIndex = 0; charIndex < maskedLine.length; charIndex++) {
       const ch = maskedLine[charIndex];
       if (ch === '{') {
@@ -683,7 +693,8 @@ function swiftSymbolLabel(s: SwiftSymbol): string {
 const SWIFT_SKELETON_WORD: Record<string, string> = { fn: 'fn', cl: 'class', ty: 'type', c: 'const' };
 
 function emitSwiftFile(file: string, source: string): boolean {
-  let symbols = scanSwiftSource(source);
+  const masked = maskSwiftNonCode(source);
+  let symbols = scanSwiftSource(masked);
   // Swift closure-valued lets are indistinguishable from plain values without types, so
   // --fn-consts-only drops every let/var symbol.
   if (opts.fnConstsOnly) symbols = symbols.filter((s) => s.kind !== 'c');
@@ -696,7 +707,7 @@ function emitSwiftFile(file: string, source: string): boolean {
   }
   // Count on masked source so commented/string `import` lines don't count, and accept
   // attributed/access-scoped forms (@testable import, @_exported import, public import).
-  const importCount = maskSwiftNonCode(source).match(/^[^\S\n]*(?:@[\w.]+(?:\([^)\n]*\))?[^\S\n]+)*(?:(?:open|public|package|internal|private|fileprivate)[^\S\n]+)?import\b/gm)?.length ?? 0;
+  const importCount = masked.match(/^[^\S\n]*(?:@[\w.]+(?:\([^)\n]*\))?[^\S\n]+)*(?:(?:open|public|package|internal|private|fileprivate)[^\S\n]+)?import\b/gm)?.length ?? 0;
   out.push(`## ${relative(opts.repoRoot, file)}  [imports:${importCount}]`);
   if (opts.mode === 'skeleton') {
     for (const s of symbols) out.push(`${SWIFT_SKELETON_WORD[s.kind]} ${swiftSymbolLabel(s)}`);
@@ -730,8 +741,6 @@ let emitted = 0;
 
 function processFile(file: string): void {
   files++;
-  // Outside the skip-catch: loadTypescript exits the process with a clear message on total
-  // resolution failure — a missing compiler must never degrade into a silently thin map.
   if (!file.endsWith('.swift') && !ts) ts = loadTypescript(opts.repoRoot);
   try {
     const text = readFileSync(file, 'utf8');
@@ -741,8 +750,9 @@ function processFile(file: string): void {
     }
     const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, /\.tsx$/.test(file) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     if (emitFile(file, sf)) emitted++;
-  } catch {
-    /* unparseable file: skip */
+  } catch (error) {
+    console.error(`Could not map ${relative(opts.repoRoot, file)}: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 1;
   }
 }
 

@@ -75,3 +75,7 @@ extension Dictionary<String, Int> {
 }
 
 struct AfterAll {}
+
+@LongNamedMacro(withHandler: { _ in }) public struct Attributed {
+    public let member: String
+}

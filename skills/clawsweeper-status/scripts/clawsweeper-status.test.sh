@@ -354,8 +354,9 @@ jq -n '
     mergedAt: ("2099-01-01T00:00:0" + tostring + "Z")}]
 ' >"$tmpdir/pulls.json"
 jq -n '
+  [{user: {login: "clawsweeper"}, body: "<!-- clawsweeper-command-status -->\nCodex review: pending", html_url: "https://github.test/status"}] +
   [range(0; 10) | {user: {login: "clawsweeper"},
-    body: (if . % 2 == 0 then "Codex review: clean" else "Applied fix" end),
+    body: (if . % 2 == 0 then "<!-- metadata -->\nCodex review: clean" else "Applied\t fix\nextra" end),
     html_url: ("https://github.test/comment/" + tostring),
     issue_url: ("https://api.github.test/issues/" + tostring)}]
 ' >"$tmpdir/comments.json"
@@ -398,6 +399,9 @@ https://github.test/closed/8
 https://github.test/closed/7
 EOF
 diff -u "$tmpdir/expected-activity" "$tmpdir/activity"
+assert_contains 'https://github.test/comment/0 — #0 Codex review: clean' "$tmpdir/output"
+assert_contains 'https://github.test/comment/1 — #1 Applied fix' "$tmpdir/output"
+assert_not_contains 'https://github.test/status' "$tmpdir/output"
 assert_contains 'run list --repo test/sweeper --limit 100 --json' "$GH_TEST_LOG"
 assert_contains 'status=in_progress&per_page=50 --jq' "$GH_TEST_LOG"
 assert_contains 'issues/comments?sort=updated&direction=desc&per_page=10' "$GH_TEST_LOG"

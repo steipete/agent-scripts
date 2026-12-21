@@ -87,13 +87,18 @@ Repo-specific rules go below that pointer. Do not copy the shared blocks into do
 - Verifies YAML front matter plus required `name` and `description`.
 - Enable as a local hook with `git config core.hooksPath hooks`.
 
+`skills/project-structure/map.ts`
+- Builds symbol maps of TypeScript and Swift projects. Run `bun install --frozen-lockfile` here for the TypeScript compiler API fallback. Swift-only scans need no packages.
+- Run `node skills/project-structure/selftest.mjs` to check both languages.
+
 `scripts/docs-list.ts`
 - Walks `docs/`.
-- Enforces `summary` and `read_when` front matter.
+- Reports missing or empty summaries and prints `read_when` hints when present.
 - Prints onboarding summaries for repos that wire it in.
 
 `scripts/browser-tools.ts`
-- Standalone Chrome DevTools helper.
+- Standalone Chrome DevTools helper. Run `bun install --frozen-lockfile` at the repository root before building it.
+- `eval` prints null and undefined rows inline. Use `--pretty-print` to inspect nested values.
 - Profile copies are staged before replacement so failed copies preserve existing data. Failed startup stops only the process it launched. The picker supports SVG classes, and serialized console reads release object handles.
 - `content` and `search` fail on navigation errors; a loaded article remains readable when only network idle times out. Individual `search --content` failures are reported per result.
 - Common commands: `start --profile`, `nav <url>`, `eval '<js>'`, `screenshot`, `console`, `network`, `search --content "<query>"`, `content <url>`, `inspect`, `kill --all --force`.

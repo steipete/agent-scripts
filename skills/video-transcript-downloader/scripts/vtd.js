@@ -51,12 +51,6 @@ function parseArgs(argv) {
   return { positional, opts };
 }
 
-function toArray(v) {
-  if (v === undefined) return [];
-  if (Array.isArray(v)) return v;
-  return [v];
-}
-
 function which(cmd) {
   // Avoid shelling out to `which`; keep it portable + fast.
   const envPath = process.env.PATH || "";
@@ -72,14 +66,15 @@ function resolveBin(name, fallback) {
   return which(name) || (fallback && fs.existsSync(fallback) ? fallback : null);
 }
 
-function run(cmd, args, { cwd } = {}) {
-  return new Promise((resolve) => {
+function run(cmd, args) {
+  return new Promise((resolve, reject) => {
     // Capture stdout + stderr to keep yt-dlp’s error context intact.
-    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (d) => (out += d.toString()));
     child.stderr.on("data", (d) => (out += d.toString()));
-    child.on("close", (code) => resolve({ code, out }));
+    child.once("error", reject);
+    child.once("close", (code) => resolve({ code, out }));
   });
 }
 
@@ -175,44 +170,31 @@ function parseVtt(text) {
   return segments;
 }
 
-async function ytDlpSubtitlesToTemp({ url, lang, ytdlpPath, extra }) {
-  const ytdlp = ytdlpPath || resolveBin("yt-dlp", "/opt/homebrew/bin/yt-dlp");
-  if (!ytdlp) die("missing yt-dlp; install `yt-dlp` and ensure it is on PATH");
+function ytDlp() {
+  const bin = resolveBin("yt-dlp", "/opt/homebrew/bin/yt-dlp");
+  if (!bin) die("missing yt-dlp; install `yt-dlp` and ensure it is on PATH");
+  return bin;
+}
 
+async function withSubtitles({ url, lang, extra }, read) {
+  const bin = ytDlp();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vtd-subs-"));
-  const outTemplate = path.join(tmpDir, "%(id)s.%(ext)s");
+  try {
+    const { code, out } = await run(bin, [
+      "--write-sub", "--write-auto-sub", "--skip-download", "--sub-lang", lang,
+      "-o", path.join(tmpDir, "%(id)s.%(ext)s"), ...extra, url,
+    ]);
+    if (code !== 0) throw new Error(out.trim() || "yt-dlp subtitle download failed");
 
-  const args = [];
-  args.push(
-    "--write-sub",
-    "--write-auto-sub",
-    "--skip-download",
-    "--sub-lang",
-    lang,
-    "-o",
-    outTemplate,
-  );
-  if (extra?.length) args.push(...extra);
-  args.push(url);
-
-  const r = await run(ytdlp, args);
-  if (r.code !== 0) {
+    const [file] = fs.readdirSync(tmpDir)
+      .filter((name) => /\.(vtt|srt|ass|ttml)$/i.test(name))
+      .map((name) => path.join(tmpDir, name))
+      .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    if (!file) throw new Error(`no subtitles found (lang=${lang})`);
+    return read(file);
+  } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
-    die(r.out.trim() || "yt-dlp subtitle download failed");
   }
-
-  const files = fs
-    .readdirSync(tmpDir)
-    .map((f) => path.join(tmpDir, f))
-    .filter((f) => /\.(vtt|srt|ass|ttml)$/i.test(f))
-    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
-
-  if (files.length === 0) {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-    die(`no subtitles found (lang=${lang})`);
-  }
-
-  return { tmpDir, subtitlePath: files[0] };
 }
 
 async function cmdTranscript({ url, lang, timestamps, keepBrackets, extra }) {
@@ -241,99 +223,45 @@ async function cmdTranscript({ url, lang, timestamps, keepBrackets, extra }) {
     }
   }
 
-  const { tmpDir, subtitlePath } = await ytDlpSubtitlesToTemp({
-    url,
-    lang,
-    extra,
+  const paragraph = await withSubtitles({ url, lang, extra }, (file) => {
+    const raw = fs.readFileSync(file, "utf8");
+    const segments = file.endsWith(".srt") ? parseSrt(raw) : parseVtt(raw);
+    return toParagraph(segments, { keepBrackets });
   });
-
-  let paragraph;
-  try {
-    const raw = fs.readFileSync(subtitlePath, "utf8");
-    const segments = subtitlePath.endsWith(".srt") ? parseSrt(raw) : parseVtt(raw);
-    // Subtitle timestamps vary across sites; keep the fallback output as a paragraph.
-    paragraph = toParagraph(segments, { keepBrackets });
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
   if (!paragraph) die("empty transcript from subtitles");
   process.stdout.write(paragraph + "\n");
 }
 
 async function cmdSubs({ url, lang, outputDir, extra }) {
   if (!url) die("missing --url");
-
-  const { tmpDir, subtitlePath } = await ytDlpSubtitlesToTemp({
-    url,
-    lang,
-    extra,
-  });
-
-  try {
+  const dest = await withSubtitles({ url, lang, extra }, (file) => {
     const out = path.resolve(outputDir);
     fs.mkdirSync(out, { recursive: true });
-    const dest = path.join(out, path.basename(subtitlePath));
-    fs.copyFileSync(subtitlePath, dest);
-    process.stdout.write(dest + "\n");
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    const target = path.join(out, path.basename(file));
+    fs.copyFileSync(file, target);
+    return target;
+  });
+  process.stdout.write(dest + "\n");
+}
+
+async function cmdDownload({ url, outputDir, extra, audio }) {
+  if (!url) die("missing --url");
+  const bin = ytDlp();
+  const args = [];
+  if (audio) {
+    const ffmpeg = resolveBin("ffmpeg", "/opt/homebrew/bin/ffmpeg");
+    if (!ffmpeg) die("missing ffmpeg; install `ffmpeg` (needed for audio extraction)");
+    args.push("--ffmpeg-location", ffmpeg);
   }
-}
-
-async function cmdDownload({ url, outputDir, extra }) {
-  if (!url) die("missing --url");
-  const ytdlp = resolveBin("yt-dlp", "/opt/homebrew/bin/yt-dlp");
-  if (!ytdlp) die("missing yt-dlp; install `yt-dlp` and ensure it is on PATH");
-
   const out = path.resolve(outputDir);
   fs.mkdirSync(out, { recursive: true });
+  args.push("-P", out, "-o", "%(title).200B (%(id)s).%(ext)s");
+  if (audio) args.push("-x", "--audio-format", "mp3");
+  else args.push("-S", "res,ext:mp4:m4a,tbr");
+  args.push("--print", "after_move:filepath", ...extra, url);
 
-  const args = [];
-
-  // `--print after_move:filepath` gives the final path after merges/remux.
-  args.push("-P", out, "-o", "%(title).200B (%(id)s).%(ext)s", "-S", "res,ext:mp4:m4a,tbr", "--print", "after_move:filepath");
-  if (extra?.length) args.push(...extra);
-  args.push(url);
-
-  const r = await run(ytdlp, args);
-  if (r.code !== 0) die(r.out.trim() || "yt-dlp download failed");
-
-  const lines = r.out.split("\n").map((l) => l.trim());
-  const filePath = lines.find((l) => l.startsWith("/") && fs.existsSync(l));
-  if (!filePath) die(r.out.trim() || "could not determine downloaded file path");
-  process.stdout.write(path.resolve(filePath) + "\n");
-}
-
-async function cmdAudio({ url, outputDir, extra }) {
-  if (!url) die("missing --url");
-  const ytdlp = resolveBin("yt-dlp", "/opt/homebrew/bin/yt-dlp");
-  if (!ytdlp) die("missing yt-dlp; install `yt-dlp` and ensure it is on PATH");
-  const ffmpeg = resolveBin("ffmpeg", "/opt/homebrew/bin/ffmpeg");
-  if (!ffmpeg) die("missing ffmpeg; install `ffmpeg` (needed for audio extraction)");
-
-  const out = path.resolve(outputDir);
-  fs.mkdirSync(out, { recursive: true });
-
-  const args = [];
-
-  args.push(
-    "--ffmpeg-location",
-    ffmpeg,
-    "-P",
-    out,
-    "-o",
-    "%(title).200B (%(id)s).%(ext)s",
-    "-x",
-    "--audio-format",
-    "mp3",
-    "--print",
-    "after_move:filepath",
-  );
-  if (extra?.length) args.push(...extra);
-  args.push(url);
-
-  const r = await run(ytdlp, args);
-  if (r.code !== 0) die(r.out.trim() || "yt-dlp audio failed");
+  const r = await run(bin, args);
+  if (r.code !== 0) die(r.out.trim() || (audio ? "yt-dlp audio failed" : "yt-dlp download failed"));
 
   const lines = r.out.split("\n").map((l) => l.trim());
   const filePath = lines.find((l) => l.startsWith("/") && fs.existsSync(l));
@@ -343,17 +271,9 @@ async function cmdAudio({ url, outputDir, extra }) {
 
 async function cmdFormats({ url, extra }) {
   if (!url) die("missing --url");
-  const ytdlp = resolveBin("yt-dlp", "/opt/homebrew/bin/yt-dlp");
-  if (!ytdlp) die("missing yt-dlp; install `yt-dlp` and ensure it is on PATH");
-
-  // Print raw yt-dlp format table; user picks `--format <id>` for downloads.
-  const args = ["-F"];
-  if (extra?.length) args.push(...extra);
-  args.push(url);
-
-  const r = await run(ytdlp, args);
-  if (r.code !== 0) die(r.out.trim() || "yt-dlp formats failed");
-  process.stdout.write(r.out);
+  const { code, out } = await run(ytDlp(), ["-F", ...extra, url]);
+  if (code !== 0) die(out.trim() || "yt-dlp formats failed");
+  process.stdout.write(out);
 }
 
 function usage(command) {
@@ -439,12 +359,8 @@ async function main() {
     await cmdTranscript({ url, lang, timestamps, keepBrackets, extra });
     return;
   }
-  if (cmd === "download") {
-    await cmdDownload({ url, outputDir, extra });
-    return;
-  }
-  if (cmd === "audio") {
-    await cmdAudio({ url, outputDir, extra });
+  if (cmd === "download" || cmd === "audio") {
+    await cmdDownload({ url, outputDir, extra, audio: cmd === "audio" });
     return;
   }
   if (cmd === "subs") {
@@ -459,4 +375,4 @@ async function main() {
   die(`unknown command: ${cmd}\n\n${usage()}`);
 }
 
-main().catch((e) => die(e?.stack || e?.message || String(e)));
+main().catch((e) => die(e?.message || String(e)));

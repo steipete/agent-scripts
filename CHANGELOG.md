@@ -6,6 +6,12 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
+- project-structure: map TypeScript 7 projects with a compatible compiler API and retain Swift members following closure-valued attributes.
+- skill-cleaner: apply `--chars-per-token` consistently to full and truncated UTF-8 descriptions and root aliases.
+- native-app-performance: exclude addresses beyond the last byte of `__TEXT` and quote CSV symbols containing commas.
+- video-transcript-downloader: report failed helper launches and remove the temporary subtitle directory on failure.
+- browser-tools: print null and undefined rows without interrupting output. Refresh Puppeteer Core and Turndown and run the helper tests on Bun 1.5.
+
 - codex-first: default fresh and resumed workers to GPT-6.3 Astra with high reasoning and Fast on the direct API. Resume on GPT-6.2 Sol at capacity or keep Astra on the saved route after provider failures. Reserve Ultrafast for Sol on request.
 - codex-huge-context: check the 922k input budget for GPT-6.3 Astra and GPT-6.2 Sol, warn when catalogue or profile updates are pending, and keep unsafe context settings fatal.
 - oracle: keep GPT-5.5 Pro (newest Pro model) for browser and API reviews and use GPT-6.3 Astra in multi-model panel examples.

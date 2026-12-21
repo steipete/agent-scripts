@@ -20,7 +20,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
 
       - name: Validate skill metadata
         run: scripts/validate-skills
@@ -31,7 +31,7 @@ jobs:
           bash -n scripts/test-sync-skills
           find skills -path '*/scripts/*' -type f -print0 |
             while IFS= read -r -d '' script; do
-              if head -n 1 "$script" | grep -q 'bash'; then
+              if [[ "$(head -n 1 "$script")" == *bash* ]]; then
                 bash -n "$script"
               fi
             done
@@ -81,8 +81,16 @@ jobs:
           python3 skills/fleet-maintenance/scripts/test_op_profile.py
           node --test skills/fleet-maintenance/scripts/fleet-profile.test.mjs
 
-      - name: Test Swift project scanner
-        run: node skills/project-structure/selftest.mjs --swift-only
+      - name: Test TypeScript and Swift project scanner
+        run: |
+          bun install --frozen-lockfile
+          node skills/project-structure/selftest.mjs
+
+      - name: Test skill inventory and budget calculations
+        run: node --test skills/skill-cleaner/scripts/skill-cleaner.test.ts
+
+      - name: Test profiler output (synthetic)
+        run: python3 skills/native-app-performance/scripts/test_top_hotspots.py
 
       - name: Test image output safety (offline, synthetic)
         run: |
@@ -92,7 +100,6 @@ jobs:
 
       - name: Build browser helper
         run: |
-          bun install --frozen-lockfile
           bun test scripts/browser-tools-*.test.ts
           bun build scripts/browser-tools.ts --compile --target bun --outfile /tmp/browser-tools
           /tmp/browser-tools --help

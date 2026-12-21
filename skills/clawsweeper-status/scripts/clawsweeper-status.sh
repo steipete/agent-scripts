@@ -465,37 +465,24 @@ merged="$(
 )"
 print_section "Recently merged" "$merged"
 
-reviewed="$(
-  jq -r --arg bot "$bot_regex" --argjson limit "$limit" '
-    def visible_line:
+comment_lines() {
+  jq -r --arg bot "$bot_regex" --argjson limit "$limit" --argjson review "$1" '
+    def one_line:
       split("\n")
-      | map(gsub("[\r\t]+"; " ") | gsub("  +"; " ") | select(length > 0))
-      | map(select(test("^<!--") | not))
-      | (.[0] // "");
-    def one_line: visible_line | .[0:180];
+      | map(gsub("[\r\t]+"; " ") | gsub("  +"; " ") | select(length > 0 and (test("^<!--") | not)))
+      | (.[0] // "")[0:180];
     [.[] | select((.user.login // "") | test($bot; "i"))
-      | select((((.body // "") | test("clawsweeper-command-status"; "i"))) | not)
-      | select((.body // "") | test("Codex review:|clawsweeper-action:review|ClawSweeper review"; "i"))
+      | (.body // "") as $body
+      | select(($body | test("Codex review:|clawsweeper-action:review|ClawSweeper review"; "i")) == $review)
+      | select($review == false or ($body | test("clawsweeper-command-status"; "i") | not))
     ][0:$limit][]
     | "- \(.html_url) — #\(.issue_url | split("/")[-1]) \((.body // "") | one_line)"
   ' "$comments_json"
-)"
-print_section "Recently reviewed" "$reviewed"
+}
 
-commented="$(
-  jq -r --arg bot "$bot_regex" --argjson limit "$limit" '
-    def visible_line:
-      split("\n")
-      | map(gsub("[\r\t]+"; " ") | gsub("  +"; " ") | select(length > 0))
-      | map(select(test("^<!--") | not))
-      | (.[0] // "");
-    def one_line: visible_line | .[0:180];
-    [.[] | select((.user.login // "") | test($bot; "i"))
-      | select((((.body // "") | test("Codex review:|clawsweeper-action:review|ClawSweeper review"; "i"))) | not)
-    ][0:$limit][]
-    | "- \(.html_url) — #\(.issue_url | split("/")[-1]) \((.body // "") | one_line)"
-  ' "$comments_json"
-)"
+reviewed="$(comment_lines true)"
+print_section "Recently reviewed" "$reviewed"
+commented="$(comment_lines false)"
 print_section "Recently commented" "$commented"
 
 closed="$(

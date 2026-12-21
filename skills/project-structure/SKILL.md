@@ -5,7 +5,7 @@ description: "Generate a single-file compressed symbol map of a TypeScript or Sw
 
 # Project Structure
 
-Compress a TS or Swift repo into one map file an agent can load whole. Backed by `map.ts` next to this file. TS: parse-only TS compiler, no type-check; ~8k files in ~5s; resolves the `typescript` package from the target repo, falling back to this skill dir. Swift: zero-dependency regex/brace-depth scanner built into `map.ts` (no `typescript` needed for pure-Swift repos). Requires Node >= 23.6 (native type stripping) or `npx tsx`. `.ts`/`.tsx` and `.swift` files are detected by extension; a repo may mix both.
+Compress a TS or Swift repo into one map file an agent can load whole. Backed by `map.ts` next to this file. TypeScript parsing uses the target repo’s compiler API when available. For TypeScript 7 or a target without the compiler API, run `bun install --frozen-lockfile` in agent-scripts to provide the TypeScript 6 parser. The scanner does no type checking. Swift: zero-dependency regex/brace-depth scanner built into `map.ts` (no `typescript` needed for pure-Swift repos). Requires Node >= 23.6 (native type stripping) or `npx tsx`. `.ts`/`.tsx` and `.swift` files are detected by extension; a repo may mix both.
 
 ## Run
 
