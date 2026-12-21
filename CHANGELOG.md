@@ -6,144 +6,133 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
-- release-mac-app: calculate prerelease build numbers on macOS Bash 3.2 and avoid fetching the same asset list twice.
-- fleet-maintenance: restore single-file inventory collection over standard input, including admin membership checks.
-- openclaw-relay: omit message history from session summaries when `--limit` is zero or negative.
-- openai-image-gen: preview prompts offline without a key or output directory and display literal prompt text in the gallery.
-- project-structure: map TypeScript 7 projects with a compatible compiler API and retain Swift members following closure-valued attributes.
-- skill-cleaner: apply `--chars-per-token` consistently to full and truncated UTF-8 descriptions and root aliases.
-- native-app-performance: exclude addresses beyond the last byte of `__TEXT` and quote CSV symbols containing commas.
-- video-transcript-downloader: report failed helper launches and remove the temporary subtitle directory on failure.
-- browser-tools: print null and undefined rows without interrupting output. Refresh Puppeteer Core and Turndown and run the helper tests on Bun 1.5.
+## 2026-12-21 — 0.13.0
 
-- codex-first: default fresh and resumed workers to GPT-6.3 Astra with high reasoning and Fast on the direct API. Resume on GPT-6.2 Sol at capacity or keep Astra on the saved route after provider failures. Reserve Ultrafast for Sol on request.
-- codex-huge-context: check the 922k input budget for GPT-6.3 Astra and GPT-6.2 Sol, warn when catalogue or profile updates are pending, and keep unsafe context settings fatal.
-- oracle: keep GPT-5.5 Pro (newest Pro model) for browser and API reviews and use GPT-6.3 Astra in multi-model panel examples.
+**Highlights:** Map TypeScript and Swift projects in one file, resume Codex sessions by ID, and preview image prompts offline. Security fixes protect fleet tokens and prevent image writes through symlinks.
+
+### New skills and commands
+
+- Added the `project-structure` skill: a TypeScript symbol-map generator that compresses a repository into one context-loadable file with dense/skeleton/exports tiers, plugin-boundary listings, and measured token budgets.
+- project-structure: map TypeScript 7 projects with a compatible compiler API and retain Swift members following closure-valued attributes.
+- Map Swift types and members without installing a compiler or a parser dependency.
+- Resume a Codex session by ID or log file with `codex-resume`. The helper checks for a live worker before restarting it.
+- nano-banana-pro: switch to the generally available Flash image model because preview requests return 404 with the default v1 API in google-genai 3.x. Choose Flash, Pro or a custom model with `--model flash|pro|MODEL_ID` or `NANO_BANANA_MODEL`. Require google-genai 3.6.1+, document agent-neutral script paths and use the same default in `scripts/nanobanana`.
+- openai-image-gen: preview prompts offline without a key or output directory and display literal prompt text in the gallery.
+- Use `telecrawl` to search Telegram archives and `codexbar` to check usage, credits and reset times.
+
+### Security fixes
 
 - Reject foreign-owned token parents and mutating ACL grants, fail closed when ACL inspection fails, and preserve unrelated read-only/deny ACLs on the shared config directory. Add native macOS regression coverage. Thanks @SebTardif! (#70)
-- Update the CI Bun runtime to 1.4.5.
+- Reject writable token configuration parents and remove their group/other write permissions during repair. Thanks @SebTardif! (#60)
+- Prevent Nano Banana image outputs from following symlinks or overwriting existing files, including through raced parent paths; retain explicit output directories. Thanks @DillyRabbit! (#46)
+- Prevented macOS release credential diagnostics from replaying provider stderr or secret-bearing JSON/parser errors; added synthetic regression coverage.
+- Corrected GitHub secret provisioning to omit `--body` for stdin and added a skill validation guard against the literal-dash trap.
+- Scan leading Swift attributes without exponential backtracking; cover malformed input with a bounded regression test. Thanks @SebTardif! (#54)
+- Removed the machine-specific 1Password skill from the public skill set; local discovery now uses its private owner.
+- Generalized interactive 1Password routing to select the active approval workstation within the matching personal or work-managed environment while preserving service-account isolation and safe offline fallback.
 
-- Update Puppeteer Core to 25.19.0 and resolve patched Zod validation dependencies, retaining the existing runtime floors.
-
-- nano-banana-pro: default to the GA `gemini-3.1-flash-image` model (the `-preview` id 404s on google-genai 3.x's default `v1` API), add `--model flash|pro|MODEL_ID` and `NANO_BANANA_MODEL` to select Nano Banana Pro (`gemini-3-pro-image`), require google-genai 3.6.1+, and document agent-neutral script paths; `scripts/nanobanana` gets the same GA model.
-- codex-first: default Codex workers to GPT-6.2 Sol on the `openai_api_direct` provider (codex-cli 0.164.0 refuses it on the ChatGPT route); pass the provider on every resume because `codex exec resume` does not reuse the recorded one; `codex-resume` falls back once to GPT-6.1 Sol on the saved provider when that route is unusable. codex-huge-context documents that 6.2 has no 1M catalogue entry yet.
-- Clarify when to use the frontend-design skill. Thanks @visormatt! (#66)
-- Update Puppeteer Core to 25.18.1 and youtube-transcript-plus to 2.0.5, retaining the existing runtime floors.
-
-- Restore the Swift concurrency guide's documentation-index metadata. Thanks @diazMelgarejo! (#65)
-
-- Update Commander to 15.1.0, Puppeteer Core to 25.17.0, and youtube-transcript-plus to 2.0.4 without changing runtime floors.
+### Browser, transcript and developer tools
 
 - Preserve Chrome profile data on copy failure, stop unsuccessful launches, release serialized console handles, and support SVG classes in the picker. Thanks @SebTardif! (#58, #62, #63, #64)
+- Fail browser content/search navigation errors without extracting stale pages; retain loaded documents after network-idle timeouts. Thanks @SebTardif! (#49)
+- browser-tools: print null and undefined rows without interrupting output. Refresh Puppeteer Core and Turndown and run the helper tests on Bun 1.5.
+- Corrected browser relay timeout recovery to persist canonical controls, distinguish per-step and total startup deadlines, require HTTP base URLs for explicit overrides, explain the 0.13.10 discovery fallback, and verify saved relay-only policy across daemon respawns.
 - Reject empty timestamped subtitle output and clean temporary subtitles before failing. Thanks @SebTardif! (#57, #61)
-- Reject writable token configuration parents and remove their group/other write permissions during repair. Thanks @SebTardif! (#60)
+- video-transcript-downloader: report failed helper launches and remove the temporary subtitle directory on failure.
+- Preserve malformed out-of-range caption entities instead of aborting transcript decoding. Thanks @SebTardif! (#52)
+- native-app-performance: exclude addresses beyond the last byte of `__TEXT` and quote CSV symbols containing commas.
+- skill-cleaner: apply `--chars-per-token` consistently to full and truncated UTF-8 descriptions and root aliases.
+- Fix the Markdown converter commands to install PDF and Office extras, and document charset overrides for text files. Thanks @pereponkin! (#43)
+- Restore the Swift concurrency guide's documentation-index metadata. Thanks @diazMelgarejo! (#65)
+- Clarify when to use the frontend-design skill. Thanks @visormatt! (#66)
+- openclaw-relay: omit message history from session summaries when `--limit` is zero or negative.
+- Report missing relay gateway token files without crashing local doctor. Thanks @SebTardif! (#51)
+- Fixed skill sync nesting links inside locally owned directories; added bounded allowlisted self-link repair and read-only audit detection.
+- Removed the obsolete scoped-commit helper and returned commit recipes to standard Git now that agent work uses isolated worktrees.
+
+### Release tools
 
 - release-mac-app: verify-appcast checks Sparkle signatures against SUPublicEDKey without a private key, read-only commands no longer require MAC_RELEASE_PACKAGE_CMD, and a missing Sparkle signing key now fails with a clear message instead of exiting silently.
-- Fail browser content/search navigation errors without extracting stale pages; retain loaded documents after network-idle timeouts. Thanks @SebTardif! (#49)
-- Verify restricted npm package versions with the temporary authenticated npmrc before and after publishing. Thanks @SebTardif! (#50)
-- Report missing relay gateway token files without crashing local doctor. Thanks @SebTardif! (#51)
-- Preserve malformed out-of-range caption entities instead of aborting transcript decoding. Thanks @SebTardif! (#52)
-- Record failed fleet admin membership checks as unknown instead of non-admin. Thanks @SebTardif! (#53)
-- Scan leading Swift attributes without exponential backtracking; cover malformed input with a bounded regression test. Thanks @SebTardif! (#54)
-- Update Puppeteer Core to 25.14.0, retaining the existing Node.js runtime floor.
-
-- Route personal Gateway checks through the verified native installation and update owner; preserve legacy service custody until supported takeover is complete.
-
-- Global `fix ci` rule: rerun only the failed tests/checks locally and push fixes once; `gh run rerun --failed` only for diagnosed infra/flaky failures, never to chase green.
-
-- `codex-first`: on `gpt-6.1-sol` TPM/capacity errors, resume the worker on GPT-6 Astra, high reasoning, Fast tier (not Ultrafast); Sol 6.1 Ultrafast stays the default.
-
-- `codex-huge-context`: require `supports_websockets = true` on the `openai_api_direct` provider; custom providers default to HTTP and re-upload the whole prompt every step (26-59 s vs 0.8-3.7 s per step at 150k context, measured 2026-10-12).
-
-- `codex-first` autoreviews use the helper defaults again: subscription first, automatic direct-API fallback on auth failure.
-
-- Slim `codex-first` to a focused entrypoint with on-demand launch, recovery, and coordination references; preserve routing and launch rules and add the work-order proof policy.
-
-- Global proof rule: PR CI is the default broad proof; use Crabbox/Testbox only when a box is granted right away, else run locally; drop the Testbox → AWS → Hetzner escalation.
-
-- Default Codex sessions to a 500k context window with 400k compaction; add `astra`, `sol61`, `astra-1m`, and `sol61-1m` profiles (`codex -p <name>`), the `-1m` ones keeping the 922k/700k direct-API limits. The `codex-huge-context` preflight enforces the profiles and the provider/context pairing for every profile file.
-
-- Run `codex-first` autoreviews at medium reasoning on Ultrafast.
-
-- Update Puppeteer Core to 25.13.0 with its matching browser protocol dependencies; keep the Node.js runtime floor unchanged.
-
-- Prevent Nano Banana image outputs from following symlinks or overwriting existing files, including through raced parent paths; retain explicit output directories. Thanks @DillyRabbit! (#46)
-
-- Keep the Codex preflight test catalogue aligned with supported models and verify that every required catalogue entry is enforced.
-
-- Default `codex-first` workers and autoreviews to GPT-6.1 Sol with high reasoning on the Ultrafast tier (Fast is now the opt-in); add 6.1 Sol to the `codex-huge-context` catalogue policy and preflight.
-
-- Keep Codex workers on Astra with high reasoning and Fast/priority by default; document Ultrafast as an explicit per-launch option without changing saved defaults.
-
-- Fix the Markdown converter commands to install PDF and Office extras, and document charset overrides for text files. Thanks @pereponkin! (#43)
-
-- Update Puppeteer Core to 25.12.0 and youtube-transcript-plus to 2.0.3; run skill metadata validation and browser profile regression tests in CI.
-
-- Preserve release recovery state and remove temporary signing keys and notes after failures on Bash 5, matching macOS Bash behavior.
-
-- Put Codex worker launch flags first in `codex-first`: copy-verbatim fresh/resume lines with Fast service tier, a no-subset rule, and a running-worker check.
-
-- Upload macOS release archives before publishing, preserve release/tag/commit state on failures, retry transient enclosure downloads, and retain changelog section spacing in release notes.
-
-- Correct Octopool calling guidance for native JSON bundles, pagination, caller-owned headers, exact-run CI verification, and sandbox coverage.
-
-- Guard Xcode installs with bounded Git/Python smoke checks and selected-bundle rollback; require a Git host preflight before Codex workers and document the stable-Xcode workaround.
-
-- Fixed false missing-asset errors when verifying macOS releases with long asset lists.
-
-- Route intentional Team restarts through one coordinator session on Stable, preserving explicit deployment approval and holding restarts while the coordinator is unidentified or unavailable.
-
-- Require Peter's explicit approval for each Team server deployment and keep automatic deployment disabled, preserving scoped incident repair without an automatic follow-up upgrade.
-
-- Correct the OpenClaw deployment account to `services@openclaw.org`.
-
-- Corrected browser relay timeout recovery to persist canonical controls, distinguish per-step and total startup deadlines, require HTTP base URLs for explicit overrides, explain the 0.13.10 discovery fallback, and verify saved relay-only policy across daemon respawns.
-
-- Pin macOS release credential runners to system Bash so the shared tmux server's PATH cannot select an incompatible shell.
-
-- Fixed false macOS signing-canary failures on long signature reports while preserving Apple trust and Developer ID authority checks.
-
-- Run the Codex direct-route preflight regression suite in CI with a clean environment and temporary HOME, covering private-home auth delivery and secret-safe failures without live credentials.
-
-- Make Codex Keychain helper guidance independent of private reviewer HOME paths and add a secret-safe `--private-home` delivery diagnostic without changing reviewer isolation or provider selection.
-
-- Align shared Codex routing rules with the canonical `codex-first` skill and its launch recipe instead of stale saved-defaults guidance; preserve the model gate and isolated review workflow.
-
-- Added vm-lab bootstrap diagnostics for empty Apple-VZ clone disks and pre-output Bash heredoc stalls, with immutable-source safeguards and invocation-local shell fallback.
-
-- Simplified requested agent transcripts and require scope trimming before previews or publication; helpers that rerender sessions cannot reuse approval of edited Markdown.
-
-- Set `codex-first` workers and Codex-backed reviews to GPT-6 Astra with high reasoning and Fast service, including fresh, resumed, and watchdog launches.
-
-- Removed the retired private launch-skill dependency from shared instructions and Claude routing; Codex workers now inherit saved model, reasoning, and service-tier defaults.
-
-- Scoped release-time-only changelog generation to `openclaw/openclaw`; restored changelog updates at landing and post-release `Unreleased` sections for every other repository.
-- Fixed Bash 3.2 escaping of captured macOS release direct-reference values in the private environment handoff.
-- Prevented macOS release credential diagnostics from replaying provider stderr or secret-bearing JSON/parser errors; added synthetic regression coverage.
-- Fixed skill sync nesting links inside locally owned directories; added bounded allowlisted self-link repair and read-only audit detection.
-- Removed the machine-specific 1Password skill from the public skill set; local discovery now uses its private owner.
-- Fixed `clawsweeper-status` aborting before activity sections on large workflow snapshots while preserving row caps and upstream errors.
-- Fixed `clawsweeper-status` public queue parsing, preserved optional health fields without shifted columns, and added a separate publication-tail summary.
 - Added headless Sparkle signing through scoped 1Password references, with public-key validation, mode-0600 temporary files, and cleanup on success or failure.
-- Corrected GitHub secret provisioning to omit `--body` for stdin and added a skill validation guard against the literal-dash trap.
-- Taught the `clawsweeper-status` snapshot to report queue handoff health, the ready/admissible split, backoff and parked reasons, and shed-since-reset, so exact-review items parked on retry exhaustion are no longer invisible behind a `healthy` verdict.
-- Added the `project-structure` skill: a TypeScript symbol-map generator that compresses a repository into one context-loadable file with dense/skeleton/exports tiers, plugin-boundary listings, and measured token budgets.
-- Removed the obsolete scoped-commit helper and returned commit recipes to standard Git now that agent work uses isolated worktrees.
-- Made the million-token Codex provider and context settings an explicit atomic invariant, with a fatal preflight diagnostic for the unrecoverable `openai` plus 922K/700K split configuration.
+- Upload macOS release archives before publishing, preserve release/tag/commit state on failures, retry transient enclosure downloads, and retain changelog section spacing in release notes.
+- Preserve release recovery state and remove temporary signing keys and notes after failures on Bash 5, matching macOS Bash behavior.
+- Verify restricted npm package versions with the temporary authenticated npmrc before and after publishing. Thanks @SebTardif! (#50)
+- release-mac-app: calculate prerelease build numbers on macOS Bash 3.2 and avoid fetching the same asset list twice.
+- Fixed false missing-asset errors when verifying macOS releases with long asset lists.
+- Fixed false macOS signing-canary failures on long signature reports while preserving Apple trust and Developer ID authority checks.
+- Pin macOS release credential runners to system Bash so the shared tmux server's PATH cannot select an incompatible shell.
+- Fixed Bash 3.2 escaping of captured macOS release direct-reference values in the private environment handoff.
+
+### Codex workers and reviews
+
+- Use high reasoning and Fast for fresh and resumed Codex workers on the direct API. On the saved provider, use the fallback model at capacity and keep the primary model after a provider failure. Only the fallback model supports Ultrafast, available on request.
+- Pass the direct API provider explicitly on each primary Codex resume because the CLI forgets it. Document the CLI sign-in and million-token catalogue limits and retry once with the saved provider when the direct route fails.
+- When a Codex worker on Ultrafast hits a token rate or capacity limit, resume on the alternate model with high reasoning and Fast.
+- Default Codex sessions to a 500k context window with 400k compaction. Add two standard profiles and two million-token profiles with 922k/700k direct API limits. The `codex-huge-context` preflight checks each profile and provider pairing.
+- Check the 922k input budget for both supported Codex models, warn when catalogue or profile updates are pending, and keep unsafe context settings fatal.
+- Require `supports_websockets = true` for the direct API in `codex-huge-context`. The default HTTP transport for custom providers re-uploaded the prompt on each step, taking 26–59 seconds versus 0.8–3.7 seconds at 150k tokens in October tests.
+- Added a secret-safe Codex direct-API preflight so million-token launches fail before an unauthenticated Responses request when a machine is missing its Keychain delivery copy.
+- Check the Codex provider and million-token context settings together. Stop before launch if the default provider is paired with the 922K input window and 700K compaction threshold.
+- Reserved the maximum Codex output budget in `codex-huge-context` and moved fleet compaction to a verified 922K input window with a 700K safety threshold.
+- Keep the Codex preflight test catalogue aligned with supported models and verify that every required catalogue entry is enforced.
+- Make Codex Keychain helper guidance independent of private reviewer HOME paths and add a secret-safe `--private-home` delivery diagnostic without changing reviewer isolation or provider selection.
+- Run the Codex direct-route preflight regression suite in CI with a clean environment and temporary HOME, covering private-home auth delivery and secret-safe failures without live credentials.
+- Slim `codex-first` to a focused entrypoint with on-demand launch, recovery, and coordination references; preserve routing and launch rules and add the work-order proof policy.
+- Put Codex worker launch flags first in `codex-first`: copy-verbatim fresh/resume lines with Fast service tier, a no-subset rule, and a running-worker check.
+- Align shared Codex routing rules with the canonical `codex-first` skill and its launch recipe instead of stale saved-defaults guidance; preserve the model gate and isolated review workflow.
+- Made `codex-first` recognize when the fleet proxy already routes model requests, preventing recursive Codex delegation.
+- Keep the Pro model for browser and API reviews in `oracle` and update multi-model panel examples to include Codex.
+
+### Fleet maintenance
+
+- fleet-maintenance: restore single-file inventory collection over standard input, including admin membership checks.
+- Record failed fleet admin membership checks as unknown instead of non-admin. Thanks @SebTardif! (#53)
 - Added a fleet audit and repair action that disables Claude commit, pull-request, and session-link attribution while preserving unrelated settings and detecting higher-precedence overrides.
-- Added narrow Homebrew 6 trust handling for exact third-party formulae already declared in a fleet profile.
 - Made Apple-classified outdated/unusable Xcode runtimes and unavailable simulator devices required fleet drift, with a booted-device-safe audit and repair action.
-- Established the SF Mini's classic OpenSSH fleet path, documented symmetric tailnet TCP 22 policy and proof rules, and recorded the MiniClaw duplicate-daemon regression and public-SSH fallback.
-- Added the separately owned SF Mac Mini and distinguished its local/Tailscale names from FoundationClaw while its trusted SSH path remains pending.
-- Verified FoundationClaw's provider identity, installed Tailscale and Jump Desktop Connect v10, and documented its data-preserving credential-reset escalation before GUI activation.
+- Guard Xcode installs with bounded Git/Python smoke checks and selected-bundle rollback; require a Git host preflight before Codex workers and document the stable-Xcode workaround.
+- Added narrow Homebrew 6 trust handling for exact third-party formulae already declared in a fleet profile.
+- Route personal Gateway checks through the verified native installation and update owner; preserve legacy service custody until supported takeover is complete.
+- Added vm-lab bootstrap diagnostics for empty Apple-VZ clone disks and pre-output Bash heredoc stalls, with immutable-source safeguards and invocation-local shell fallback.
+- Route intentional Team restarts through one coordinator session on Stable, preserving explicit deployment approval and holding restarts while the coordinator is unidentified or unavailable.
+- Require Peter's explicit approval for each Team server deployment and keep automatic deployment disabled, preserving scoped incident repair without an automatic follow-up upgrade.
+- Correct the OpenClaw deployment account to `services@openclaw.org`.
 - Added ClawMac provider-outage triage that escalates console, NIC-link, and switch-port inspection without repeated power cycles or data-affecting recovery.
 - Restored MiniClaw's canonical Homebrew Tailscale node and removed its duplicate GUI identity from fleet guidance.
 - Removed obsolete Mac identities from remote fleet discovery guidance after pruning them from Tailscale.
 - Reconciled the remote-Mac topology with provider purchases, including FoundationClaw's MacStadium identity and MiniClaw's canonical Tailscale identity.
-- Reserved GPT-5.6's maximum output budget in `codex-huge-context` and moved fleet compaction to a verified 922K input window with a 700K safety threshold.
-- Made `codex-first` treat the Gorilla-backed Clawdex endpoint as already model-routed, preventing recursive Codex delegation after the fleet proxy migration.
-- Added a secret-safe Codex direct-API preflight so million-token launches fail before an unauthenticated Responses request when a machine is missing its Keychain delivery copy.
-- Generalized interactive 1Password routing to select the active approval workstation within the matching personal or work-managed environment while preserving service-account isolation and safe offline fallback.
+- Established the SF Mini's classic OpenSSH fleet path, documented symmetric tailnet TCP 22 policy and proof rules, and recorded the MiniClaw duplicate-daemon regression and public-SSH fallback.
+- Added the separately owned SF Mac Mini and distinguished its local/Tailscale names from FoundationClaw while its trusted SSH path remains pending.
+- Verified FoundationClaw's provider identity, installed Tailscale and Jump Desktop Connect v10, and documented its data-preserving credential-reset escalation before GUI activation.
+
+### Maintainer workflows
+
+- Taught the `clawsweeper-status` snapshot to report queue handoff health, the ready/admissible split, backoff and parked reasons, and shed-since-reset, so exact-review items parked on retry exhaustion are no longer invisible behind a `healthy` verdict.
+- Fixed `clawsweeper-status` public queue parsing, preserved optional health fields without shifted columns, and added a separate publication-tail summary.
+- Fixed `clawsweeper-status` aborting before activity sections on large workflow snapshots while preserving row caps and upstream errors.
+- Correct Octopool calling guidance for native JSON bundles, pagination, caller-owned headers, exact-run CI verification, and sandbox coverage.
+- Global `fix ci` rule: rerun only the failed tests/checks locally and push fixes once; `gh run rerun --failed` only for diagnosed infra/flaky failures, never to chase green.
+- Global proof rule: PR CI is the default broad proof; use Crabbox/Testbox only when a box is granted right away, else run locally; drop the Testbox → AWS → Hetzner escalation.
+- Scoped release-time-only changelog generation to `openclaw/openclaw`; restored changelog updates at landing and post-release `Unreleased` sections for every other repository.
+- Simplified requested agent transcripts and require scope trimming before previews or publication; helpers that rerender sessions cannot reuse approval of edited Markdown.
+
+### Earlier changes to Codex defaults, in order
+
+- Removed the retired private launch-skill dependency from shared instructions and Claude routing; Codex workers now inherit saved model, reasoning, and service-tier defaults.
+- Applied high reasoning and Fast service to fresh, resumed and watchdog Codex launches and to Codex-backed reviews before the review defaults changed.
+- Documented how to opt into Ultrafast per launch while keeping high reasoning and Fast priority as the saved Codex defaults.
+- Added a high-reasoning Ultrafast default for workers and autoreviews earlier in the cycle, with Fast available on request. Extended the `codex-huge-context` catalogue and preflight checks to cover that configuration.
+- Run `codex-first` autoreviews at medium reasoning on Ultrafast.
+- `codex-first` autoreviews use the helper defaults again: subscription first, automatic direct-API fallback on auth failure.
+
+### Dependency updates, in order
+
+- Update Puppeteer Core to 25.12.0 and youtube-transcript-plus to 2.0.3; run skill metadata validation and browser profile regression tests in CI.
+- Update Puppeteer Core to 25.13.0 with its matching browser protocol dependencies; keep the Node.js runtime floor unchanged.
+- Update Puppeteer Core to 25.14.0, retaining the existing Node.js runtime floor.
+- Update Commander to 15.1.0, Puppeteer Core to 25.17.0, and youtube-transcript-plus to 2.0.4 without changing runtime floors.
+- Update Puppeteer Core to 25.18.1 and youtube-transcript-plus to 2.0.5, retaining the existing runtime floors.
+- Update Puppeteer Core to 25.19.0 and resolve patched Zod validation dependencies, retaining the existing runtime floors.
+- Update the CI Bun runtime to 1.4.5.
 
 ## 2026-07-17 — 0.12.0
 

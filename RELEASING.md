@@ -2,7 +2,7 @@
 
 Agent Scripts ships a source catalog on GitHub, not an npm package. The private
 root package manifest is development tooling. The current released version is
-`0.12.0`; release tags deliberately have **no `v` prefix**.
+`0.13.0`; release tags deliberately have **no `v` prefix**.
 
 `.github/workflows/release.yml` calls the shared source archetype at `@v1`.
 It validates `VERSION`, exactly one dated changelog section, protected-main
@@ -15,7 +15,7 @@ Before a future release, update `VERSION`, finalize the matching dated section i
 First rehearse without creating a tag or publishing:
 
 ```sh
-gh workflow run release.yml --ref main -f version=0.12.0 -F dry_run=true
+gh workflow run release.yml --ref main -f version=0.13.0 -F dry_run=true
 ```
 
 Use the version being prepared for a future release. A main-branch dry run always
