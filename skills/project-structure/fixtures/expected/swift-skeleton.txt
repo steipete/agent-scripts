@@ -28,3 +28,4 @@ class PlatformView
 class PlatformView
 type extension:Dictionary<String,Int>
 type AfterAll
+type Attributed[public]

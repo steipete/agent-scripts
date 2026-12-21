@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Regression anchors for map.ts: runs the mapper over fixtures/ and diffs the dense output
-// against fixtures/expected/. Dependency-free; each fixture dir holds ONE file so output
-// order never depends on readdir order.
+// against fixtures/expected/. Use --swift-only to run without a TypeScript installation.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, readFileSync, mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -45,6 +45,37 @@ for (const [name, flags] of CHECKS) {
     }
   }
 }
+let checks = CHECKS.length;
+if (!process.argv.includes('--swift-only')) {
+  // TypeScript 7 still resolves, but its root entry point exports version information only.
+  const target = join(workDir, 'native-ts');
+  const pkg = join(target, 'node_modules', 'typescript');
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, 'index.js'), 'exports.version = "7.0.0";');
+  writeFileSync(join(target, 'index.ts'), 'export function visible() {}');
+  const file = join(workDir, 'native-ts.txt');
+  execFileSync(process.execPath, [...process.execArgv, mapTs, target, '--out', file], {
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+  checks++;
+  if (!readFileSync(file, 'utf8').includes('fn:visible')) {
+    failed++;
+    console.error('FAIL TypeScript compiler API fallback');
+  }
+  // Before TS 4.8 a target could provide the only parser, without the modifier helpers.
+  const standalone = join(workDir, 'standalone.ts');
+  copyFileSync(mapTs, standalone);
+  const parser = createRequire(import.meta.url).resolve('typescript');
+  writeFileSync(join(pkg, 'index.js'), `module.exports = { ...require(${JSON.stringify(parser)}), canHaveModifiers: undefined, getModifiers: undefined };`);
+  writeFileSync(join(target, 'index.ts'), 'export class Visible { private hidden() {} run() {} }');
+  execFileSync(process.execPath, [...process.execArgv, standalone, target, '--mode', 'sigs', '--out', file]);
+  checks++;
+  const result = readFileSync(file, 'utf8');
+  if (!result.includes('class Visible') || !result.includes('run()') || result.includes('hidden')) {
+    failed++;
+    console.error('FAIL legacy TypeScript modifiers');
+  }
+}
 const hostileDir = join(workDir, 'hostile');
 mkdirSync(hostileDir);
 writeFileSync(join(hostileDir, 'Hostile.swift'), `${'  @.'.repeat(40)}\n@MainActor public func kept() {}\n`);
@@ -61,7 +92,7 @@ try {
 rmSync(workDir, { recursive: true, force: true });
 
 if (failed > 0) {
-  console.error(`selftest FAILED (${failed}/${CHECKS.length + 1} checks)`);
+  console.error(`selftest FAILED (${failed}/${checks + 1} checks)`);
   process.exit(1);
 }
-console.log(`selftest OK (${CHECKS.length + 1} checks)`);
+console.log(`selftest OK (${checks + 1} checks)`);

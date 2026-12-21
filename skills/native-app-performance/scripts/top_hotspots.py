@@ -1,30 +1,31 @@
 #!/usr/bin/env python3
 import argparse
+import csv
 import subprocess
+import sys
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, Iterator, List
 
 
 def parse_text_vmsize(binary: Path) -> int:
     # otool -l provides __TEXT vmsize; we need it to cap the address range.
     out = subprocess.check_output(["otool", "-l", str(binary)], text=True)
-    lines = out.splitlines()
     in_text = False
-    for i, line in enumerate(lines):
-        if line.strip() == "segname __TEXT":
-            in_text = True
-        if in_text and line.strip().startswith("vmsize"):
-            _, size_hex = line.strip().split()
-            return int(size_hex, 16)
-        # Stop scanning once we leave the __TEXT section block
-        if in_text and line.strip().startswith("segname") and line.strip() != "segname __TEXT":
-            in_text = False
+    for line in out.splitlines():
+        fields = line.split()
+        if len(fields) != 2:
+            continue
+        key, value = fields
+        if key == "segname":
+            in_text = value == "__TEXT"
+        elif in_text and key == "vmsize":
+            return int(value, 16)
     raise SystemExit("Could not find __TEXT vmsize via otool -l")
 
 
-def load_callstacks(samples_xml: Path) -> List[int]:
+def load_callstacks(samples_xml: Path) -> Iterator[int]:
     root = ET.parse(samples_xml).getroot()
 
     # kperf-bt entries are referenced by id/ref; build a map first.
@@ -37,32 +38,20 @@ def load_callstacks(samples_xml: Path) -> List[int]:
             addrs = [int(x) for x in text_addrs.text.strip().split() if x.strip().isdigit()]
             bt_by_id[bid] = addrs
 
-    addrs: List[int] = []
     for row in root.findall('.//row'):
         bt = row.find('kperf-bt')
         if bt is None:
             continue
         ref = bt.get('ref')
-        if ref and ref in bt_by_id:
-            addrs.extend(bt_by_id[ref])
-        else:
-            bid = bt.get('id')
-            if bid and bid in bt_by_id:
-                addrs.extend(bt_by_id[bid])
-
-    return addrs
-
-
-def chunked(items: List[str], size: int) -> List[List[str]]:
-    return [items[i:i + size] for i in range(0, len(items), size)]
+        yield from bt_by_id.get(ref, bt_by_id.get(bt.get('id'), ()))
 
 
 def symbolicate(binary: Path, load_addr: str, addrs: List[int]) -> List[str]:
     # atos can take multiple addresses; chunk to avoid arg limits on large traces.
     addr_hex = [hex(a) for a in addrs]
     symbols: List[str] = []
-    for chunk in chunked(addr_hex, 80):
-        cmd = ["xcrun", "atos", "-o", str(binary), "-l", load_addr] + chunk
+    for start in range(0, len(addr_hex), 80):
+        cmd = ["xcrun", "atos", "-o", str(binary), "-l", load_addr] + addr_hex[start:start + 80]
         symbols.extend(subprocess.check_output(cmd, text=True).splitlines())
     return symbols
 
@@ -88,12 +77,7 @@ def main() -> int:
     base = int(load_addr, 16)
     end = base + vmsize
 
-    addrs = load_callstacks(samples_xml)
-    counts = Counter(addrs)
-
-    # Filter to app addresses only, using runtime load address + __TEXT size.
-    app_counts = Counter({a: c for a, c in counts.items() if base <= a <= end})
-
+    app_counts = Counter(addr for addr in load_callstacks(samples_xml) if base <= addr < end)
     top = app_counts.most_common(args.top)
     if not top:
         print("No app frames found; check load address and binary match.")
@@ -102,9 +86,10 @@ def main() -> int:
     addrs_only = [a for a, _ in top]
     symbols = symbolicate(binary, load_addr, addrs_only)
 
-    print("address,count,symbol")
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(["address", "count", "symbol"])
     for (addr, count), symbol in zip(top, symbols):
-        print(f"{hex(addr)},{count},{symbol}")
+        writer.writerow([hex(addr), count, symbol])
 
     return 0
 

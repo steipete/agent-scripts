@@ -54,7 +54,7 @@ scripts/top_hotspots.py --samples /tmp/time-sample.xml \
 
 - `scripts/record_time_profiler.sh`: record via attach or launch.
 - `scripts/extract_time_samples.py`: export time-sample XML from a trace.
-- `scripts/top_hotspots.py`: symbolicate and rank top app frames.
+- `scripts/top_hotspots.py`: symbolicate and rank frames in the half-open `__TEXT` range. Read the output as CSV because symbols can contain commas.
 
 ## Gotchas
 

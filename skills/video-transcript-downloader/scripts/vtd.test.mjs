@@ -36,12 +36,13 @@ cp "$VTD_FIXTURE_VTT" "$(dirname "$out")/fixture.vtt"
   fs.chmodSync(bin, 0o755);
 }
 
-function runTranscript({ vtt, timestamps }) {
+function runTranscript({ vtt, timestamps, executable = true }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "vtd-test-"));
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "vtd-subs-"));
   const binDir = path.join(root, "bin");
   const fixture = path.join(root, "fixture.vtt");
   writeFakeYtDlp(binDir);
+  if (!executable) fs.chmodSync(path.join(binDir, "yt-dlp"), 0o644);
   fs.writeFileSync(fixture, vtt);
   const args = ["transcript", "--url", "https://example.com/video"];
   if (timestamps) args.push("--timestamps");
@@ -113,4 +114,12 @@ test("timestamped non-empty subtitles still print the cleaned paragraph", async 
   assert.equal(stamped.outsideSurvived, true);
   assert.equal(plain.ownedSubs.length, 0);
   assert.equal(stamped.ownedSubs.length, 0);
+});
+
+test("a subtitle helper that cannot start leaves no temporary directory", async () => {
+  const result = await runTranscript({ vtt: NONEMPTY_VTT, executable: false });
+  assert.notEqual(result.code, 0);
+  assert.deepEqual(result.ownedSubs, []);
+  assert.equal(result.outsideSurvived, true);
+  assert.doesNotMatch(result.stderr, /Unhandled 'error' event/);
 });

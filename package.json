@@ -4,6 +4,9 @@
   "type": "module",
   "dependencies": {
     "commander": "^15.1.0",
-    "puppeteer-core": "^25.19.0"
+    "puppeteer-core": "^26.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.3"
   }
 }

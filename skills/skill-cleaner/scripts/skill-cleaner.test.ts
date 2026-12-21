@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -112,4 +114,27 @@ test("counts command-like plain-log reads but ignores rendered listings", () => 
     ].join("\n")),
     ["demo"],
   );
+});
+
+test("the CLI uses the requested UTF-8 byte cost for full, minimum and truncated lines", (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "skill-cost-"));
+  t.after(() => fs.rmSync(home, {recursive: true, force: true}));
+  const file = path.join(home, "SKILL.md");
+  const description = "AB🍋".repeat(12);
+  fs.writeFileSync(file, `---\nname: example\ndescription: "${description}"\n---\n`);
+  const lineCost = (value: string) =>
+    Math.ceil(Buffer.byteLength(`- example:${value ? " " + value : ""} (file: ${file})\n`) / 2);
+  const minimum = lineCost("");
+  const budget = minimum + 5;
+  const report = JSON.parse(execFileSync(process.execPath, [
+    fileURLToPath(new URL("./skill-cleaner.ts", import.meta.url)),
+    "--root-only", "--root", home, "--no-logs", "--json", "--chars-per-token", "2",
+    "--budget-percent", "100", "--context-tokens", String(budget),
+  ], { encoding: "utf8", env: { HOME: home, PATH: process.env.PATH } }));
+  assert.equal(report.budget.minimumTokens, minimum);
+  assert.equal(report.budget.unbudgetedFullTokens, lineCost(description));
+  const prefix = [...description].slice(0, [...description].length - report.budget.truncatedDescriptionChars);
+  assert.equal(report.budget.budgetedTokens, lineCost(prefix.join("")));
+  assert.ok(report.budget.budgetedTokens <= budget);
+  assert.ok(lineCost([...description].slice(0, prefix.length + 1).join("")) > budget);
 });

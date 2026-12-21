@@ -245,8 +245,8 @@ def simplify_message(entry: Any) -> dict[str, Any] | None:
 def trimmed_session(payload: dict[str, Any], limit: int) -> dict[str, Any]:
     messages = payload.get("messages")
     simplified = []
-    if isinstance(messages, list):
-        for item in messages[-max(limit, 0) :]:
+    if isinstance(messages, list) and limit > 0:
+        for item in messages[-limit:]:
             simplified_item = simplify_message(item)
             if simplified_item is not None:
                 simplified.append(simplified_item)
@@ -270,40 +270,21 @@ def trimmed_session(payload: dict[str, Any], limit: int) -> dict[str, Any]:
     }
 
 
-def ensure_session(args: argparse.Namespace) -> dict[str, Any]:
-    proc = run_acpx(
+def run_session(args: argparse.Namespace, *command: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return run_acpx(
         args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "sessions",
-            "ensure",
-            "--name",
-            args.session,
-        ],
+        ["--cwd", args.cwd, "--format", "json", "--json-strict", args.agent, *command],
+        check=check,
     )
+
+
+def ensure_session(args: argparse.Namespace) -> dict[str, Any]:
+    proc = run_session(args, "sessions", "ensure", "--name", args.session)
     return require_single_json(proc.stdout)
 
 
 def fetch_session(args: argparse.Namespace) -> dict[str, Any]:
-    proc = run_acpx(
-        args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "sessions",
-            "show",
-            args.session,
-        ],
-    )
+    proc = run_session(args, "sessions", "show", args.session)
     return require_single_json(proc.stdout)
 
 
@@ -522,22 +503,6 @@ def cmd_doctor(args: argparse.Namespace) -> None:
         token_file = args.gateway_token_file
         token_ready = bool(token_file) and Path(token_file).is_file()
         ready = acpx_repo.is_dir() and Path(args.cwd, ".acpxrc.json").is_file() and token_ready
-        version_proc = run_acpx(args, ["--version"], check=False)
-        status_proc = run_acpx(
-            args,
-            [
-                "--cwd",
-                args.cwd,
-                "--format",
-                "json",
-                "--json-strict",
-                args.agent,
-                "status",
-                "--session",
-                args.session,
-            ],
-            check=False,
-        )
     else:
         probe = run_ssh(
             args.host,
@@ -551,22 +516,8 @@ def cmd_doctor(args: argparse.Namespace) -> None:
             check=False,
         )
         ready = probe.returncode == 0
-        version_proc = run_acpx(args, ["--version"], check=False)
-        status_proc = run_acpx(
-            args,
-            [
-                "--cwd",
-                args.cwd,
-                "--format",
-                "json",
-                "--json-strict",
-                args.agent,
-                "status",
-                "--session",
-                args.session,
-            ],
-            check=False,
-        )
+    version_proc = run_acpx(args, ["--version"], check=False)
+    status_proc = run_session(args, "status", "--session", args.session, check=False)
     visibility_proc = run_openclaw(args, ["config", "get", "tools.sessions.visibility"], check=False)
     visibility = visibility_proc.stdout.strip()
     if visibility_proc.returncode != 0 or not visibility:
@@ -619,21 +570,7 @@ def cmd_ensure(args: argparse.Namespace) -> None:
 
 def cmd_send(args: argparse.Namespace) -> None:
     ensured = ensure_session(args)
-    proc = run_acpx(
-        args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "prompt",
-            "--session",
-            args.session,
-            args.message,
-        ],
-    )
+    proc = run_session(args, "prompt", "--session", args.session, args.message)
     frames = parse_json_lines(proc.stdout)
     result = extract_prompt_result(frames)
     current = trimmed_session(fetch_session(args), args.limit)
@@ -653,21 +590,7 @@ def cmd_publish(args: argparse.Namespace) -> None:
         print_json({"target": target, "prompt": prompt})
         return
     ensured = ensure_session(args)
-    proc = run_acpx(
-        args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "prompt",
-            "--session",
-            args.session,
-            prompt,
-        ],
-    )
+    proc = run_session(args, "prompt", "--session", args.session, prompt)
     frames = parse_json_lines(proc.stdout)
     result = extract_prompt_result(frames)
     report = maybe_parse_embedded_json(result.get("assistantText") or "")
@@ -723,22 +646,7 @@ def cmd_force_send(args: argparse.Namespace) -> None:
 def cmd_start(args: argparse.Namespace) -> None:
     ensured = ensure_session(args)
     before = fetch_session(args)
-    queued = run_acpx(
-        args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "prompt",
-            "--session",
-            args.session,
-            "--no-wait",
-            args.message,
-        ],
-    )
+    queued = run_session(args, "prompt", "--session", args.session, "--no-wait", args.message)
     payload = require_single_json(queued.stdout)
     print_json(
         {
@@ -751,20 +659,7 @@ def cmd_start(args: argparse.Namespace) -> None:
 
 
 def cmd_status(args: argparse.Namespace) -> None:
-    proc = run_acpx(
-        args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "status",
-            "--session",
-            args.session,
-        ],
-    )
+    proc = run_session(args, "status", "--session", args.session)
     print_json({"status": require_single_json(proc.stdout), "session": trimmed_session(fetch_session(args), args.limit)})
 
 
@@ -795,20 +690,7 @@ def cmd_wait(args: argparse.Namespace) -> None:
 
 
 def cmd_cancel(args: argparse.Namespace) -> None:
-    proc = run_acpx(
-        args,
-        [
-            "--cwd",
-            args.cwd,
-            "--format",
-            "json",
-            "--json-strict",
-            args.agent,
-            "cancel",
-            "--session",
-            args.session,
-        ],
-    )
+    proc = run_session(args, "cancel", "--session", args.session)
     print_json(require_single_json(proc.stdout))
 
 

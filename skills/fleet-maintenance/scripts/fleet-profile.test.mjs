@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adminMembership } from "./admin-membership.mjs";
+import { adminMembership } from "./fleet-profile.mjs";
 
 test("admin membership distinguishes members, non-members and failed checks", () => {
   assert.equal(adminMembership({status: 0, stdout: "yes synthetic is a member of admin\n"}), true);

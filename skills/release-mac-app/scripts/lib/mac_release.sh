@@ -517,7 +517,7 @@ mac_release_build_number() {
     prerelease_label=${prerelease%%.*}
     prerelease_label=${prerelease_label%%-*}
     prerelease_label=${prerelease_label%%[0-9]*}
-    prerelease_label=${prerelease_label,,}
+    prerelease_label=$(printf '%s' "$prerelease_label" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     if [[ "$prerelease" =~ ([0-9]+)$ ]]; then
       prerelease_number=${BASH_REMATCH[1]}
     else
@@ -1147,9 +1147,7 @@ check_assets() {
     repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
   fi
   local assets zip="" dsym="" expected_zip="" expected_dsym="" old_marketing_version asset_version
-  if gh --live release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' >/dev/null 2>&1; then
-    assets=$(gh --live release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')
-  else
+  if ! assets=$(gh --live release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' 2>/dev/null); then
     assets=$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')
   fi
   if [[ -n "${MAC_RELEASE_APP_ZIP:-}" ]]; then

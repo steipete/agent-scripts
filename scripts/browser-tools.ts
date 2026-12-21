@@ -255,6 +255,62 @@ async function getActivePage(port: number) {
   return { browser, page };
 }
 
+export function printResult(result: unknown, pretty = false) {
+  if (pretty) {
+    console.log(inspect(result, {
+      depth: 6,
+      colors: process.stdout.isTTY,
+      maxArrayLength: 50,
+      breakLength: 80,
+      compact: false,
+    }));
+    return;
+  }
+  if (result === null || typeof result !== 'object') {
+    console.log(result);
+    return;
+  }
+
+  const rows = Array.isArray(result) ? result : [result];
+  rows.forEach((row, index) => {
+    if (index > 0) console.log('');
+    if (row == null) return console.log(row);
+    for (const [key, value] of Object.entries(row)) console.log(`${key}: ${value}`);
+  });
+}
+
+function captureColors() {
+  // Commander defaults don't distinguish omitted flags from an explicit choice.
+  const argv = process.argv.slice(2);
+  const enabled = argv.includes('--color') || (!argv.includes('--no-color') && process.stdout.isTTY);
+  const white = (text: string) => text;
+  const color = (code: number) => enabled ? (text: string) => `\x1b[${code}m${text}\x1b[0m` : white;
+  return { white, red: color(31), green: color(32), yellow: color(33), cyan: color(36), gray: color(90) };
+}
+
+function formatTimestamp() {
+  const now = new Date();
+  return now.toTimeString().split(' ')[0] + '.' + now.getMilliseconds().toString().padStart(3, '0');
+}
+
+export async function waitForCapture(label: string, follow: boolean, duration = 5) {
+  const { gray } = captureColors();
+  if (!follow) {
+    console.log(gray(`Capturing ${label} for ${duration} seconds...`));
+    await new Promise((resolve) => setTimeout(resolve, duration * 1000));
+    return;
+  }
+  console.log(gray(`Monitoring ${label} (Ctrl+C to stop)...`));
+  await new Promise<void>((resolve) => {
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP', 'beforeExit'] as const;
+    const finish = () => {
+      for (const signal of signals) process.off(signal, finish);
+      resolve();
+    };
+    for (const signal of signals) process.on(signal, finish);
+  });
+}
+
 const program = new Command();
 program
   .name('browser-tools')
@@ -350,21 +406,6 @@ program
   .action(async (code: string[], options) => {
     const snippet = code.join(' ');
     const port = options.port as number;
-    const pretty = Boolean(options.prettyPrint);
-    const useColor = process.stdout.isTTY;
-
-    const printPretty = (value: unknown) => {
-      console.log(
-        inspect(value, {
-          depth: 6,
-          colors: useColor,
-          maxArrayLength: 50,
-          breakLength: 80,
-          compact: false,
-        }),
-      );
-    };
-
     const { browser, page } = await getActivePage(port);
     try {
       const result = await page.evaluate((body) => {
@@ -372,24 +413,7 @@ program
         return new ASYNC_FN(`return (${body})`)();
       }, snippet);
 
-      if (pretty) {
-        printPretty(result);
-      } else if (Array.isArray(result)) {
-        result.forEach((entry, index) => {
-          if (index > 0) {
-            console.log('');
-          }
-          Object.entries(entry).forEach(([key, value]) => {
-            console.log(`${key}: ${value}`);
-          });
-        });
-      } else if (typeof result === 'object' && result !== null) {
-        Object.entries(result).forEach(([key, value]) => {
-          console.log(`${key}: ${value}`);
-        });
-      } else {
-        console.log(result);
-      }
+      printResult(result, options.prettyPrint);
     } finally {
       await browser.disconnect();
     }
@@ -610,22 +634,7 @@ program
         return pickFn(msg);
       }, message);
 
-      if (Array.isArray(result)) {
-        result.forEach((entry, index) => {
-          if (index > 0) {
-            console.log('');
-          }
-          Object.entries(entry).forEach(([key, value]) => {
-            console.log(`${key}: ${value}`);
-          });
-        });
-      } else if (result && typeof result === 'object') {
-        Object.entries(result).forEach(([key, value]) => {
-          console.log(`${key}: ${value}`);
-        });
-      } else {
-        console.log(result);
-      }
+      printResult(result);
     } finally {
       await browser.disconnect();
     }
@@ -648,14 +657,7 @@ program
     const typesFilter = options.types as string | undefined;
     const serialize = options.serialize !== false;
 
-    // Track explicit color flags by looking at argv to avoid Commander defaults overriding TTY detection.
-    const argv = process.argv.slice(2);
-    const colorFlag = argv.includes('--color') ? true : argv.includes('--no-color') ? false : undefined;
-
-    // Determine if we should use colors: explicit flag or TTY auto-detection
-    const useColor = colorFlag ?? process.stdout.isTTY;
-
-    // Parse types filter
+    const { red, yellow, cyan, gray, white } = captureColors();
     const normalizeType = (value: string) => {
       const lower = value.toLowerCase();
       if (lower === 'warning') return 'warn';
@@ -666,28 +668,13 @@ program
       ? new Set(typesFilter.split(',').map((t) => normalizeType(t.trim())))
       : null; // null means show all types
 
-    // Color functions (no-op if colors disabled)
-    const colorize = (text: string, colorCode: string) => (useColor ? `\x1b[${colorCode}m${text}\x1b[0m` : text);
-    const red = (text: string) => colorize(text, '31');
-    const yellow = (text: string) => colorize(text, '33');
-    const cyan = (text: string) => colorize(text, '36');
-    const gray = (text: string) => colorize(text, '90');
-    const white = (text: string) => text;
-
     const typeColors: Record<string, (text: string) => string> = {
       error: red,
       warn: yellow,
-      warning: yellow,
       info: cyan,
       debug: gray,
       log: white,
       pageerror: red,
-    };
-
-    // Helper function definitions (outside try/catch as they don't need error handling)
-    const formatTimestamp = () => {
-      const now = new Date();
-      return now.toTimeString().split(' ')[0] + '.' + now.getMilliseconds().toString().padStart(3, '0');
     };
 
     const formatMessage = (type: string, text: string, location?: { url?: string; lineNumber?: number }) => {
@@ -697,58 +684,27 @@ program
       return color(`[${type.toUpperCase()}] ${timestamp} ${text}${loc}`);
     };
 
-    // Execution code (needs try/catch for error handling)
     const { browser, page } = await getActivePage(port);
 
     try {
-      // Set up console listener
       page.on('console', async (msg) => {
         const type = normalizeType(msg.type());
         if (allowedTypes && !allowedTypes.has(type)) {
-          return; // Filter out unwanted types
+          return;
         }
 
         const text = serialize ? await serializeConsoleMessage(msg) : msg.text();
         console.log(formatMessage(type, text, msg.location()));
       });
 
-      // Set up page error listener
       page.on('pageerror', (error) => {
         if (allowedTypes && !allowedTypes.has('pageerror') && !allowedTypes.has('error')) {
           return;
         }
-        console.log(formatMessage('pageerror', error.message));
+        console.log(formatMessage('pageerror', error instanceof Error ? error.message : String(error)));
       });
 
-      if (follow) {
-        // Continuous monitoring mode
-        console.log(gray('Monitoring console logs (Ctrl+C to stop)...'));
-        const waitForExit = () =>
-          new Promise<void>((resolve) => {
-            const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-            const onSignal = () => {
-              cleanup();
-              resolve();
-            };
-            const onBeforeExit = () => {
-              cleanup();
-              resolve();
-            };
-            const cleanup = () => {
-              signals.forEach((signal) => process.off(signal, onSignal));
-              process.off('beforeExit', onBeforeExit);
-            };
-            signals.forEach((signal) => process.on(signal, onSignal));
-            process.on('beforeExit', onBeforeExit);
-          });
-
-        await waitForExit();
-      } else {
-        // One-shot mode with timeout
-        const duration = timeout ?? 5;
-        console.log(gray(`Capturing console logs for ${duration} seconds...`));
-        await new Promise((resolve) => setTimeout(resolve, duration * 1000));
-      }
+      await waitForCapture('console logs', follow, timeout);
     } finally {
       await browser.disconnect();
     }
@@ -769,25 +725,10 @@ program
     const timeout = options.timeout as number | undefined;
     const typesFilter = options.types as string | undefined;
 
-    // Track explicit color flags by looking at argv to avoid Commander defaults overriding TTY detection.
-    const argv = process.argv.slice(2);
-    const colorFlag = argv.includes('--color') ? true : argv.includes('--no-color') ? false : undefined;
-
-    // Determine if we should use colors: explicit flag or TTY auto-detection
-    const useColor = colorFlag ?? process.stdout.isTTY;
-
+    const { red, yellow, green, cyan, gray, white } = captureColors();
     const allowedTypes = typesFilter
       ? new Set(typesFilter.split(',').map((t) => t.trim().toLowerCase()))
       : null; // null means show all types
-
-    // Color functions (no-op if colors disabled)
-    const colorize = (text: string, colorCode: string) => (useColor ? `\x1b[${colorCode}m${text}\x1b[0m` : text);
-    const red = (text: string) => colorize(text, '31');
-    const yellow = (text: string) => colorize(text, '33');
-    const green = (text: string) => colorize(text, '32');
-    const cyan = (text: string) => colorize(text, '36');
-    const gray = (text: string) => colorize(text, '90');
-    const white = (text: string) => text;
 
     const statusColor = (status: number) => {
       if (status >= 400) return red;
@@ -796,15 +737,6 @@ program
       return white;
     };
 
-    const pad = (s: string, width: number) => (s.length >= width ? s : s + ' '.repeat(width - s.length));
-
-    // Helper function definitions (outside try/catch as they don't need error handling)
-    const formatTimestamp = () => {
-      const now = new Date();
-      return now.toTimeString().split(' ')[0] + '.' + now.getMilliseconds().toString().padStart(3, '0');
-    };
-
-    // Execution code (needs try/catch for error handling)
     const { browser, page } = await getActivePage(port);
 
     try {
@@ -817,7 +749,7 @@ program
           return;
         }
         requestStartedAt.set(req, Date.now());
-        console.log(`${cyan('[REQ ]')} ${gray(formatTimestamp())} ${pad(req.method(), 6)} ${pad(resourceType, 9)} ${req.url()}`);
+        console.log(`${cyan('[REQ ]')} ${gray(formatTimestamp())} ${req.method().padEnd(6)} ${resourceType.padEnd(9)} ${req.url()}`);
       });
 
       page.on('response', (resp) => {
@@ -830,7 +762,7 @@ program
         const startedAt = requestStartedAt.get(req);
         const ms = startedAt !== undefined ? Date.now() - startedAt : undefined;
         const durationStr = ms !== undefined ? gray(` (${ms}ms)`) : '';
-        console.log(`${statusColor(status)('[RESP]')} ${gray(formatTimestamp())} ${pad(String(status), 6)} ${pad(resourceType, 9)} ${req.url()}${durationStr}`);
+        console.log(`${statusColor(status)('[RESP]')} ${gray(formatTimestamp())} ${String(status).padEnd(6)} ${resourceType.padEnd(9)} ${req.url()}${durationStr}`);
       });
 
       page.on('requestfailed', (req) => {
@@ -840,38 +772,10 @@ program
         }
         const failure = req.failure();
         const reason = failure ? failure.errorText : 'unknown';
-        console.log(`${red('[FAIL]')} ${gray(formatTimestamp())} ${pad(req.method(), 6)} ${pad(resourceType, 9)} ${req.url()}  ${red('(' + reason + ')')}`);
+        console.log(`${red('[FAIL]')} ${gray(formatTimestamp())} ${req.method().padEnd(6)} ${resourceType.padEnd(9)} ${req.url()}  ${red('(' + reason + ')')}`);
       });
 
-      if (follow) {
-        // Continuous monitoring mode
-        console.log(gray('Monitoring network requests (Ctrl+C to stop)...'));
-        const waitForExit = () =>
-          new Promise<void>((resolve) => {
-            const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
-            const onSignal = () => {
-              cleanup();
-              resolve();
-            };
-            const onBeforeExit = () => {
-              cleanup();
-              resolve();
-            };
-            const cleanup = () => {
-              signals.forEach((signal) => process.off(signal, onSignal));
-              process.off('beforeExit', onBeforeExit);
-            };
-            signals.forEach((signal) => process.on(signal, onSignal));
-            process.on('beforeExit', onBeforeExit);
-          });
-
-        await waitForExit();
-      } else {
-        // One-shot mode with timeout
-        const duration = timeout ?? 5;
-        console.log(gray(`Capturing network requests for ${duration} seconds...`));
-        await new Promise((resolve) => setTimeout(resolve, duration * 1000));
-      }
+      await waitForCapture('network requests', follow, timeout);
     } finally {
       await browser.disconnect();
     }
@@ -1091,12 +995,12 @@ async function ensureReadability(page: any) {
   }
   const scripts = [
     'https://unpkg.com/@mozilla/readability@0.6.0/Readability.js',
-    'https://unpkg.com/turndown@7.2.4/dist/turndown.js',
+    'https://unpkg.com/turndown@7.2.5/dist/turndown.js',
     'https://unpkg.com/turndown-plugin-gfm@1.0.2/dist/turndown-plugin-gfm.js',
   ];
   for (const src of scripts) {
     try {
-      const alreadyLoaded = await page.evaluate((url) => {
+      const alreadyLoaded = await page.evaluate((url: string) => {
         return Boolean(document.querySelector(`script[src="${url}"]`));
       }, src);
       if (!alreadyLoaded) {
