@@ -40,6 +40,8 @@ Use for BlackBar, RepoBar, CodexBar, Trimmy, and similar Sparkle-updated macOS a
 
 Each repo owns `.mac-release.env`. It must contain no secrets.
 
+When `BUILD_NUMBER` is omitted, the helper derives it from `MARKETING_VERSION`. It accepts alpha, beta and rc labels with numbers from 1 to 29 on the system Bash.
+
 Required:
 
 - `MAC_RELEASE_APP_NAME`

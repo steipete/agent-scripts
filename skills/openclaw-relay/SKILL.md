@@ -118,7 +118,7 @@ python3 scripts/openclaw_relay.py force-send \
   --media /tmp/demo.mp4
 ```
 
-Use the persistent control session:
+Use the persistent control session. Session summaries include the last six entries by default. Use `--limit 0` to omit message text and retain the total count.
 
 ```bash
 python3 scripts/openclaw_relay.py ensure

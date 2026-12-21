@@ -4,7 +4,15 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { adminMembership } from "./admin-membership.mjs";
+import { fileURLToPath } from "node:url";
+
+// dseditgroup reports non-members with exit 67; other failures are unknown.
+export function adminMembership({ status, stdout }) {
+  const text = (stdout || "").trim();
+  if (status === 0 && /^yes .+ is a member of admin\.?$/i.test(text)) return true;
+  if (status === 67 && /^no .+ is NOT a member of admin\.?$/i.test(text)) return false;
+  return null;
+}
 
 function fail(message) {
   process.stderr.write(`fleet-profile: ${message}\n`);
@@ -302,9 +310,9 @@ function readJson(file) {
   }
 }
 
-function option(name, fallback = null) {
+function option(name) {
   const index = process.argv.indexOf(name);
-  return index === -1 ? fallback : process.argv[index + 1] || fallback;
+  return index === -1 ? null : process.argv[index + 1] || null;
 }
 
 function markdownList(title, values) {
@@ -314,6 +322,14 @@ function markdownList(title, values) {
     return;
   }
   for (const value of values) process.stdout.write(`- ${value}\n`);
+}
+
+function outdatedPackages(snapshot) {
+  return uniqueSorted([
+    ...(snapshot.homebrew?.outdated_formulae || []).map((name) => `brew: ${name}`),
+    ...(snapshot.homebrew?.outdated_casks || []).map((name) => `cask: ${name}`),
+    ...(snapshot.mas?.outdated || []).map((app) => `mas: ${app.name} (${app.id})`),
+  ]);
 }
 
 function diffSnapshots(source, target) {
@@ -340,11 +356,7 @@ function diffSnapshots(source, target) {
       .filter(([key]) => !targetApps.has(key))
       .map(([, app]) => `${app.name}${app.bundle_id ? ` (${app.bundle_id})` : ""}`)
       .sort(),
-    target_outdated: uniqueSorted([
-      ...(target.homebrew?.outdated_formulae || []).map((name) => `brew: ${name}`),
-      ...(target.homebrew?.outdated_casks || []).map((name) => `cask: ${name}`),
-      ...(target.mas?.outdated || []).map((app) => `mas: ${app.name} (${app.id})`),
-    ]),
+    target_outdated: outdatedPackages(target),
   };
 }
 
@@ -353,11 +365,11 @@ function resolveProfile(inventory, hostId) {
   if (!host) fail(`unknown host id: ${hostId}`);
   const profile = inventory.profiles?.[host.profile];
   if (!profile) fail(`host ${hostId} references unknown profile ${host.profile}`);
-  return { host, profile };
+  return profile;
 }
 
 function planProfile(inventory, hostId, snapshot) {
-  const { profile } = resolveProfile(inventory, hostId);
+  const profile = resolveProfile(inventory, hostId);
   const managed = profile.managed || {};
   const brew = managed.homebrew || {};
   const installedFormulae = packageKeys(snapshot.homebrew?.formulae || []);
@@ -388,11 +400,7 @@ function planProfile(inventory, hostId, snapshot) {
     missing_apps: (managed.apps || []).filter((app) => !installedApps.has(app.bundle_id || `name:${app.name}`)).map((app) => app.name),
     missing_tools: (managed.tools || []).filter((name) => !installedTools.has(name)),
     configuration_issues: configurationIssues,
-    outdated: uniqueSorted([
-      ...(snapshot.homebrew?.outdated_formulae || []).map((name) => `brew: ${name}`),
-      ...(snapshot.homebrew?.outdated_casks || []).map((name) => `cask: ${name}`),
-      ...(snapshot.mas?.outdated || []).map((app) => `mas: ${app.name} (${app.id})`),
-    ]),
+    outdated: outdatedPackages(snapshot),
   };
 }
 
@@ -401,7 +409,7 @@ function rubyString(value) {
 }
 
 function renderBrewfile(inventory, hostId) {
-  const { profile } = resolveProfile(inventory, hostId);
+  const profile = resolveProfile(inventory, hostId);
   const managed = profile.managed || {};
   const brew = managed.homebrew || {};
   const output = [
@@ -428,26 +436,17 @@ function validateInventory(inventory) {
   if (JSON.stringify(profileNames) !== JSON.stringify(["full", "worker"])) {
     errors.push(`profiles must be exactly full and worker; found: ${profileNames.join(", ") || "none"}`);
   }
+  const required = {
+    claude_attribution: "none",
+    agent_clis: "authenticated",
+    github_cache: "octopool",
+    window_title_icons: true,
+    xcode_simulator_hygiene: "no-outdated",
+  };
   for (const profileName of profileNames) {
-    const attributionPolicy = inventory.profiles?.[profileName]?.requirements?.claude_attribution;
-    if (attributionPolicy !== "none") {
-      errors.push(`${profileName}: claude_attribution must be none`);
-    }
-    const agentCliPolicy = inventory.profiles?.[profileName]?.requirements?.agent_clis;
-    if (agentCliPolicy !== "authenticated") {
-      errors.push(`${profileName}: agent_clis must be authenticated`);
-    }
-    const githubCachePolicy = inventory.profiles?.[profileName]?.requirements?.github_cache;
-    if (githubCachePolicy !== "octopool") {
-      errors.push(`${profileName}: github_cache must be octopool`);
-    }
-    const windowTitleIconsPolicy = inventory.profiles?.[profileName]?.requirements?.window_title_icons;
-    if (windowTitleIconsPolicy !== true) {
-      errors.push(`${profileName}: window_title_icons must be true`);
-    }
-    const simulatorPolicy = inventory.profiles?.[profileName]?.requirements?.xcode_simulator_hygiene;
-    if (simulatorPolicy !== "no-outdated") {
-      errors.push(`${profileName}: xcode_simulator_hygiene must be no-outdated`);
+    const requirements = inventory.profiles[profileName]?.requirements;
+    for (const [key, expected] of Object.entries(required)) {
+      if (requirements?.[key] !== expected) errors.push(`${profileName}: ${key} must be ${expected}`);
     }
   }
   for (const [hostId, host] of Object.entries(inventory.hosts || {})) {
@@ -463,55 +462,65 @@ function validateInventory(inventory) {
   return { valid: errors.length === 0, errors, warnings };
 }
 
-const command = process.argv[2];
-if (command === "collect") {
-  process.stdout.write(`${JSON.stringify(collect(), null, 2)}\n`);
-} else if (command === "diff") {
-  const sourceFile = option("--source");
-  const targetFile = option("--target");
-  if (!sourceFile || !targetFile) fail("diff requires --source FILE --target FILE");
-  const result = diffSnapshots(readJson(sourceFile), readJson(targetFile));
-  if (process.argv.includes("--json")) {
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+function printJson(value) {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function main(command) {
+  if (command === "collect") {
+    printJson(collect());
+  } else if (command === "diff") {
+    const sourceFile = option("--source");
+    const targetFile = option("--target");
+    if (!sourceFile || !targetFile) fail("diff requires --source FILE --target FILE");
+    const result = diffSnapshots(readJson(sourceFile), readJson(targetFile));
+    if (process.argv.includes("--json")) {
+      printJson(result);
+    } else {
+      markdownList("MacBook-only Homebrew formulae", result.brew_formulae);
+      markdownList("MacBook-only Homebrew casks", result.brew_casks);
+      markdownList("MacBook-only App Store apps", result.mas);
+      markdownList("MacBook-only global npm packages", result.npm);
+      markdownList("MacBook-only application bundles", result.apps);
+      markdownList("Target updates available", result.target_outdated);
+    }
+  } else if (command === "plan") {
+    const fleetFile = option("--fleet");
+    const hostId = option("--host");
+    const snapshotFile = option("--snapshot");
+    if (!fleetFile || !hostId || !snapshotFile) fail("plan requires --fleet FILE --host ID --snapshot FILE");
+    const result = planProfile(readJson(fleetFile), hostId, readJson(snapshotFile));
+    if (process.argv.includes("--json")) {
+      printJson(result);
+    } else {
+      process.stdout.write(`# Fleet plan: ${hostId} (${result.profile})\n`);
+      markdownList("Missing taps", result.missing_taps);
+      markdownList("Missing Homebrew formulae", result.missing_formulae);
+      markdownList("Missing Homebrew casks", result.missing_casks);
+      markdownList("Missing App Store apps", result.missing_mas);
+      markdownList("Missing global npm packages", result.missing_npm);
+      markdownList("Missing manual apps", result.missing_apps);
+      markdownList("Missing required tools", result.missing_tools);
+      markdownList("Configuration issues", result.configuration_issues);
+      markdownList("Updates available", result.outdated);
+    }
+  } else if (command === "brewfile") {
+    const fleetFile = option("--fleet");
+    const hostId = option("--host");
+    if (!fleetFile || !hostId) fail("brewfile requires --fleet FILE --host ID");
+    process.stdout.write(renderBrewfile(readJson(fleetFile), hostId));
+  } else if (command === "validate") {
+    const fleetFile = option("--fleet");
+    if (!fleetFile) fail("validate requires --fleet FILE");
+    const result = validateInventory(readJson(fleetFile));
+    printJson(result);
+    if (!result.valid) process.exitCode = 1;
   } else {
-    markdownList("MacBook-only Homebrew formulae", result.brew_formulae);
-    markdownList("MacBook-only Homebrew casks", result.brew_casks);
-    markdownList("MacBook-only App Store apps", result.mas);
-    markdownList("MacBook-only global npm packages", result.npm);
-    markdownList("MacBook-only application bundles", result.apps);
-    markdownList("Target updates available", result.target_outdated);
+    fail("usage: fleet-profile.mjs collect | diff --source FILE --target FILE | plan --fleet FILE --host ID --snapshot FILE | brewfile --fleet FILE --host ID | validate --fleet FILE");
   }
-} else if (command === "plan") {
-  const fleetFile = option("--fleet");
-  const hostId = option("--host");
-  const snapshotFile = option("--snapshot");
-  if (!fleetFile || !hostId || !snapshotFile) fail("plan requires --fleet FILE --host ID --snapshot FILE");
-  const result = planProfile(readJson(fleetFile), hostId, readJson(snapshotFile));
-  if (process.argv.includes("--json")) {
-    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  } else {
-    process.stdout.write(`# Fleet plan: ${hostId} (${result.profile})\n`);
-    markdownList("Missing taps", result.missing_taps);
-    markdownList("Missing Homebrew formulae", result.missing_formulae);
-    markdownList("Missing Homebrew casks", result.missing_casks);
-    markdownList("Missing App Store apps", result.missing_mas);
-    markdownList("Missing global npm packages", result.missing_npm);
-    markdownList("Missing manual apps", result.missing_apps);
-    markdownList("Missing required tools", result.missing_tools);
-    markdownList("Configuration issues", result.configuration_issues);
-    markdownList("Updates available", result.outdated);
-  }
-} else if (command === "brewfile") {
-  const fleetFile = option("--fleet");
-  const hostId = option("--host");
-  if (!fleetFile || !hostId) fail("brewfile requires --fleet FILE --host ID");
-  process.stdout.write(renderBrewfile(readJson(fleetFile), hostId));
-} else if (command === "validate") {
-  const fleetFile = option("--fleet");
-  if (!fleetFile) fail("validate requires --fleet FILE");
-  const result = validateInventory(readJson(fleetFile));
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
-  if (!result.valid) process.exitCode = 1;
-} else {
-  fail("usage: fleet-profile.mjs collect | diff --source FILE --target FILE | plan --fleet FILE --host ID --snapshot FILE | brewfile --fleet FILE --host ID | validate --fleet FILE");
+}
+
+const entry = process.argv[1];
+if (entry === "-" || (entry && fs.existsSync(entry) && fs.realpathSync(entry) === fs.realpathSync(fileURLToPath(import.meta.url)))) {
+  main(process.argv[2]);
 }

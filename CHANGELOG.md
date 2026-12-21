@@ -6,6 +6,10 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
+- release-mac-app: calculate prerelease build numbers on macOS Bash 3.2 and avoid fetching the same asset list twice.
+- fleet-maintenance: restore single-file inventory collection over standard input, including admin membership checks.
+- openclaw-relay: omit message history from session summaries when `--limit` is zero or negative.
+- openai-image-gen: preview prompts offline without a key or output directory and display literal prompt text in the gallery.
 - project-structure: map TypeScript 7 projects with a compatible compiler API and retain Swift members following closure-valued attributes.
 - skill-cleaner: apply `--chars-per-token` consistently to full and truncated UTF-8 descriptions and root aliases.
 - native-app-performance: exclude addresses beyond the last byte of `__TEXT` and quote CSV symbols containing commas.

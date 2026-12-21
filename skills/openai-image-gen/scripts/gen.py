@@ -3,6 +3,7 @@
 import argparse
 import base64
 import datetime as _dt
+from html import escape
 import json
 import os
 import random
@@ -141,7 +142,7 @@ def _write_index(out_dir: str, items: list[dict]) -> None:
     for it in items:
         html.append("<div class='card'>")
         html.append(f"<a href='{it['file']}'><img src='{it['file']}'></a>")
-        html.append(f"<pre>{it['prompt']}</pre>")
+        html.append(f"<pre>{escape(it['prompt'])}</pre>")
         html.append("</div>")
     with open(os.path.join(out_dir, "index.html"), "w", encoding="utf-8") as f:
         f.write("\n".join(html))
@@ -164,14 +165,7 @@ def main(argv: list[str]) -> int:
     p.add_argument("--dry-run", action="store_true", help="print prompts + exit (no API calls)")
     args = p.parse_args(argv)
 
-    api_key = args.api_key or os.environ.get("OPENAI_API_KEY")
-    if not api_key:
-        print("missing OPENAI_API_KEY (or --api-key)", file=sys.stderr)
-        return 2
-
     out_dir = args.out_dir or _default_out_dir()
-    os.makedirs(out_dir, exist_ok=True)
-
     prompts = args.prompt if args.prompt else _random_prompts(args.count)
     if args.dry_run:
         for i, pr in enumerate(prompts, 1):
@@ -179,6 +173,12 @@ def main(argv: list[str]) -> int:
         print(f"out_dir={out_dir}")
         return 0
 
+    api_key = args.api_key or os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        print("missing OPENAI_API_KEY (or --api-key)", file=sys.stderr)
+        return 2
+
+    os.makedirs(out_dir, exist_ok=True)
     url = _api_url()
     items: list[dict] = []
 
