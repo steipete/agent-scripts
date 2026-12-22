@@ -6,7 +6,12 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
+## 2026-12-22 — 0.13.1
+
+**Highlights:** Blank filters no longer widen a command’s scope, and the browser watcher can press Allow even when another window covers Chrome.
+
 - Reject blank filters, paths and delivery overrides before helper commands can fall back to broader targets. Handle subcommand help before fleet collection, release operations or npm cache access.
+- Press Chrome’s Allow button through Accessibility and report success only after the dialog closes.
 
 ## 2026-12-21 — 0.13.0
 
