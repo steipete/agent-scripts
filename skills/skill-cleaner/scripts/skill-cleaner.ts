@@ -62,10 +62,7 @@ type Budget = {
 };
 
 const home = os.homedir();
-const rawArgs = process.argv.slice(2).flatMap((arg) => {
-  const split = arg.indexOf("=");
-  return arg.startsWith("--") && split > 2 ? [arg.slice(0, split), arg.slice(split + 1)] : [arg];
-});
+const rawArgs = process.argv.slice(2);
 const args = new Set(rawArgs);
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href && (args.has("--help") || args.has("-h"))) {
   console.log("Usage: skill-cleaner.ts [--root PATH ...] [--root-only] [--months N] [--no-logs] [--deep-logs] [--max-log-mb N] [--no-live] [--model NAME] [--context-tokens N] [--budget-percent N] [--chars-per-token N] [--all] [--json]");
@@ -1227,6 +1224,11 @@ function render(
 }
 
 function main(): void {
+  const attached = rawArgs.find((arg) => arg.startsWith("--") && arg.includes("="));
+  if (attached) {
+    console.error(`Unexpected '=' after ${attached.split("=")[0]}. Pass option values separately.`);
+    process.exit(2);
+  }
   if (rootOnly && extraRoots.length === 0) {
     console.error("skill-cleaner: --root-only requires at least one --root <path>");
     process.exitCode = 2;

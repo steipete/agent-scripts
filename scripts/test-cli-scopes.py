@@ -24,6 +24,12 @@ def check(browser: Path, home: Path) -> None:
         return result
 
     fleet = SKILLS / "fleet-maintenance/scripts"
+    cleaner = SKILLS / "skill-cleaner/scripts/skill-cleaner.ts"
+    result = run("node", cleaner, "--no-live", "--deep-logs=false")
+    assert result.returncode and "--deep-logs" in result.stderr
+    resume = SKILLS / "codex-first/scripts/codex-resume"
+    result = run("bash", resume, "--message", "---\nContinue.", "--help")
+    assert result.returncode == 0 and "Usage:" in result.stdout
     video = SKILLS / "video-transcript-downloader/scripts/vtd.js"
     transcript = SKILLS / "agent-transcript/scripts/agent-transcript"
     for action in ("collect", "diff", "plan", "brewfile", "validate"):
@@ -46,7 +52,7 @@ def check(browser: Path, home: Path) -> None:
         ([browser, "console", "--port", "1"], ["--types"]),
         ([browser, "network", "--port", "1"], ["--types"]),
         (["node", SKILLS / "project-structure/map.ts", "."], ["--include", "--boundary", "--out"]),
-        (["node", SKILLS / "skill-cleaner/scripts/skill-cleaner.ts", "--no-live", "--no-logs"], ["--root"]),
+        (["node", cleaner, "--no-live", "--no-logs"], ["--root"]),
         (["node", video, "subs", "--url", "https://example.invalid/"], ["--output-dir", "--lang"]),
         (["node", transcript, "find"], ["--query", "--cwd", "--root"]),
         (["bash", SKILLS / "npm/scripts/npm-service.sh"], ["--account", "--vault", "--item"]),
