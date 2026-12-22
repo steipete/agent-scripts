@@ -1,11 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 
-root=${1:-"$HOME/Projects"}
-days=${2:-3}
-format=${3:-tsv}
+if [[ ${1-} == --help ]]; then
+  printf 'usage: %s [root [days [tsv|nul]]]\n' "$0"
+  exit 0
+fi
+root=${1-"$HOME/Projects"}
+days=${2-3}
+format=${3-tsv}
 
-if [[ ! -d "$root" ]]; then
+if [[ ! "$root" =~ [^[:space:]] || ! -d "$root" ]]; then
   printf 'project root not found: %s\n' "$root" >&2
   exit 2
 fi

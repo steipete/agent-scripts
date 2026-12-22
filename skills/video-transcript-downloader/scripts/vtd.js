@@ -36,8 +36,12 @@ function parseArgs(argv) {
       continue;
     }
     const key = a.slice(2);
+    if (key.includes("=")) die(`use --${key.split("=")[0]} VALUE before the yt-dlp separator`);
     const next = argv[i + 1];
     const isValue = next !== undefined && !next.startsWith("--");
+    if (["url", "lang", "output-dir"].includes(key) && (!isValue || !next.trim())) {
+      die(`--${key} requires a nonblank value`);
+    }
     if (!isValue) {
       opts[key] = true;
       i += 1;

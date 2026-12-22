@@ -307,7 +307,10 @@ config_path = File.expand_path("~/.codex/config.toml")
 private_home = false
 OptionParser.new do |options|
   options.banner = "Usage: preflight.rb [--config PATH] [--private-home]"
-  options.on("--config PATH", "Codex config.toml to check") { |path| config_path = File.expand_path(path) }
+  options.on("--config PATH", "Codex config.toml to check") do |path|
+    abort "--config requires a nonblank path" if path.strip.empty? || path.start_with?("--")
+    config_path = File.expand_path(path)
+  end
   options.on("--private-home", "Also check auth delivery with private HOME and XDG directories") { private_home = true }
 end.parse!
 

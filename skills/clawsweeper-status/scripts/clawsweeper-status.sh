@@ -22,6 +22,11 @@ USAGE
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --repo|--clawsweeper-repo|--hours|--limit|--run-limit)
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { echo "$1 requires a nonblank value" >&2; exit 2; }
+      ;;
+  esac
+  case "$1" in
     --repo)
       target_repo="${2:?missing value for --repo}"
       shift 2

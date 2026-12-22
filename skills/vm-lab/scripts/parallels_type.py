@@ -90,6 +90,8 @@ def main() -> int:
     parser.add_argument("--delay", type=float, default=0.08, help="Delay between keys in seconds")
     parser.add_argument("--focus-app", help="Guest app to focus first, e.g. Ghostty")
     args = parser.parse_args()
+    if args.focus_app is not None and not args.focus_app.strip():
+        parser.error("--focus-app requires a nonblank name")
 
     if args.focus_app:
         subprocess.run(

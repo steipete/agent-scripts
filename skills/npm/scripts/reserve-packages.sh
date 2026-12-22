@@ -35,6 +35,11 @@ PACKAGES=()
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --vault|--item|--account)
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { echo "$1 requires a nonblank value" >&2; exit 2; }
+      ;;
+  esac
+  case "$1" in
     --dry-run)
       DRY_RUN=1
       shift

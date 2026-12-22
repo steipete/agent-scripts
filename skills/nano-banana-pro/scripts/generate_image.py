@@ -142,6 +142,8 @@ def main():
     )
 
     args = parser.parse_args()
+    if not args.filename.strip() or (args.input_image is not None and not args.input_image.strip()):
+        parser.error("--filename and --input-image require nonblank paths")
     model = select_model(args.model)
 
     # Get API key

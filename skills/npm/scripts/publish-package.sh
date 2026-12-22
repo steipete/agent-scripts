@@ -28,6 +28,11 @@ TAG="latest"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --vault|--item|--account|--access|--tag)
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { echo "$1 requires a nonblank value" >&2; exit 2; }
+      ;;
+  esac
+  case "$1" in
     --vault) VAULT="${2:?missing vault}"; shift 2 ;;
     --item) ITEM="${2:?missing item}"; ITEM_EXPLICIT=1; shift 2 ;;
     --account) ACCOUNT="${2:?missing account}"; shift 2 ;;

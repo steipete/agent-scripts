@@ -21,8 +21,9 @@ while [[ $# -gt 0 ]]; do
       cli_only=true
       shift
       ;;
+    -h|--help) usage 2>&1; exit 0 ;;
     --op-source)
-      [[ $# -ge 2 ]] || { usage; exit 2; }
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { usage; exit 2; }
       op_source="$2"
       shift 2
       ;;

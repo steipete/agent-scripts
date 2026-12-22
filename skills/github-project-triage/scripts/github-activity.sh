@@ -94,7 +94,7 @@ query($login: String!, $from: DateTime!, $to: DateTime!) {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo)
-      [[ $# -ge 2 ]] || die "--repo requires owner/repo"
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || die "--repo requires owner/repo"
       repo="$2"
       shift 2
       ;;

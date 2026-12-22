@@ -7,7 +7,7 @@
  * Keeps everything in one TypeScript CLI so agents (or humans) can drive Chrome
  * directly via the DevTools protocol without pulling in a large MCP server.
  */
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import { execFileSync, execSync, spawn } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
@@ -321,10 +321,10 @@ program
 program
   .command('start')
   .description('Launch Chrome with remote debugging enabled.')
-  .option('-p, --port <number>', 'Remote debugging port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
+  .option('-p, --port <number>', 'Remote debugging port (default: 9222)', parsePort, DEFAULT_PORT)
   .option('--profile', 'Copy your default Chrome profile before launch.', false)
-  .option('--profile-dir <path>', 'Directory for the temporary Chrome profile.', DEFAULT_PROFILE_DIR)
-  .option('--chrome-path <path>', 'Path to the Chrome binary.', DEFAULT_CHROME_BIN)
+  .option('--profile-dir <path>', 'Directory for the temporary Chrome profile.', nonblank, DEFAULT_PROFILE_DIR)
+  .option('--chrome-path <path>', 'Path to the Chrome binary.', nonblank, DEFAULT_CHROME_BIN)
   .option('--kill-existing', 'Stop any running Google Chrome before launch (default: false).', false)
   .action(async (options) => {
     const { port, profile, profileDir, chromePath, killExisting } = options as {
@@ -374,7 +374,7 @@ program
 program
   .command('nav <url>')
   .description('Navigate the current tab or open a new tab.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
   .option('--new', 'Open in a new tab.', false)
   .action(async (url: string, options) => {
     const port = options.port as number;
@@ -401,7 +401,7 @@ program
 program
   .command('eval <code...>')
   .description('Evaluate JavaScript in the active page context.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
   .option('--pretty-print', 'Format array/object results with indentation.', false)
   .action(async (code: string[], options) => {
     const snippet = code.join(' ');
@@ -422,7 +422,7 @@ program
 program
   .command('screenshot')
   .description('Capture the current viewport and print the temp PNG path.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
   .action(async (options) => {
     const port = options.port as number;
     const { browser, page } = await getActivePage(port);
@@ -498,7 +498,7 @@ program
 program
   .command('pick <message...>')
   .description('Interactive DOM picker that prints metadata for clicked elements.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
   .action(async (messageParts: string[], options) => {
     const message = messageParts.join(' ');
     const port = options.port as number;
@@ -643,10 +643,10 @@ program
 program
   .command('console')
   .description('Capture and display console logs from the active tab.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
-  .option('--types <list>', 'Comma-separated log types to show (e.g., log,error,warn). Default: all types')
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
+  .option('--types <list>', 'Comma-separated log types to show (e.g., log,error,warn). Default: all types', parseList)
   .option('--follow', 'Continuous monitoring mode (like tail -f)', false)
-  .option('--timeout <seconds>', 'Capture duration in seconds (default: 5 for one-shot, infinite for --follow)', (value) => Number.parseInt(value, 10))
+  .option('--timeout <seconds>', 'Capture duration in seconds (default: 5 for one-shot, infinite for --follow)', (value) => Number.parseInt(nonblank(value), 10))
   .option('--color', 'Force color output')
   .option('--no-color', 'Disable color output')
   .option('--no-serialize', 'Disable object serialization (show raw text only)')
@@ -713,10 +713,10 @@ program
 program
   .command('network')
   .description('Capture network requests from the active tab from attach time; websocket shows only the upgrade handshake.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
-  .option('--types <list>', 'Comma-separated resource types (e.g., xhr,fetch,document). Default: all')
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
+  .option('--types <list>', 'Comma-separated resource types (e.g., xhr,fetch,document). Default: all', parseList)
   .option('--follow', 'Continuous monitoring mode (like tail -f)', false)
-  .option('--timeout <seconds>', 'Capture duration in seconds (default: 5 for one-shot, infinite for --follow)', (value) => Number.parseInt(value, 10))
+  .option('--timeout <seconds>', 'Capture duration in seconds (default: 5 for one-shot, infinite for --follow)', (value) => Number.parseInt(nonblank(value), 10))
   .option('--color', 'Force color output')
   .option('--no-color', 'Disable color output')
   .action(async (options) => {
@@ -784,10 +784,10 @@ program
 program
   .command('search <query...>')
   .description('Google search with optional readable content extraction.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
-  .option('-n, --count <number>', 'Number of results to return (default: 5, max: 50)', (value) => Number.parseInt(value, 10), 5)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
+  .option('-n, --count <number>', 'Number of results to return (default: 5, max: 50)', positiveInteger, 5)
   .option('--content', 'Fetch readable content for each result (slower).', false)
-  .option('--timeout <seconds>', 'Per-navigation timeout in seconds (default: 10).', (value) => Number.parseInt(value, 10), 10)
+  .option('--timeout <seconds>', 'Per-navigation timeout in seconds (default: 10).', (value) => Number.parseInt(nonblank(value), 10), 10)
   .action(async (queryWords: string[], options) => {
     const port = options.port as number;
     const count = Math.max(1, Math.min(options.count as number, 50));
@@ -834,8 +834,8 @@ program
 program
   .command('content <url>')
   .description('Extract readable content from a URL as markdown-like text.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
-  .option('--timeout <seconds>', 'Navigation timeout in seconds (default: 10).', (value) => Number.parseInt(value, 10), 10)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
+  .option('--timeout <seconds>', 'Navigation timeout in seconds (default: 10).', (value) => Number.parseInt(nonblank(value), 10), 10)
   .action(async (url: string, options) => {
     const port = options.port as number;
     const timeoutMs = Math.max(3, (options.timeout as number) ?? 10) * 1000;
@@ -860,7 +860,7 @@ program
 program
   .command('cookies')
   .description('Dump cookies from the active tab as JSON.')
-  .option('--port <number>', 'Debugger port (default: 9222)', (value) => Number.parseInt(value, 10), DEFAULT_PORT)
+  .option('--port <number>', 'Debugger port (default: 9222)', parsePort, DEFAULT_PORT)
   .action(async (options) => {
     const port = options.port as number;
     const { browser, page } = await getActivePage(port);
@@ -875,8 +875,8 @@ program
 program
   .command('inspect')
   .description('List Chrome processes launched with --remote-debugging-port and show their open tabs.')
-  .option('--ports <list>', 'Comma-separated list of ports to include.', parseNumberListArg)
-  .option('--pids <list>', 'Comma-separated list of PIDs to include.', parseNumberListArg)
+  .option('--ports <list>', 'Comma-separated list of ports to include.', parsePorts)
+  .option('--pids <list>', 'Comma-separated list of PIDs to include.', parsePids)
   .option('--json', 'Emit machine-readable JSON output.', false)
   .action(async (options) => {
     const ports = (options.ports as number[] | undefined)?.filter((entry) => Number.isFinite(entry) && entry > 0);
@@ -920,8 +920,8 @@ program
 program
   .command('kill')
   .description('Terminate Chrome instances that have DevTools ports open.')
-  .option('--ports <list>', 'Comma-separated list of ports to target.', parseNumberListArg)
-  .option('--pids <list>', 'Comma-separated list of PIDs to target.', parseNumberListArg)
+  .option('--ports <list>', 'Comma-separated list of ports to target.', parsePorts)
+  .option('--pids <list>', 'Comma-separated list of PIDs to target.', parsePids)
   .option('--all', 'Kill every matching Chrome instance.', false)
   .option('--force', 'Skip the confirmation prompt.', false)
   .action(async (options) => {
@@ -1144,19 +1144,38 @@ async function extractReadableContent(page: any): Promise<{ title?: string; cont
   return result;
 }
 
-function parseNumberListArg(value: string): number[] {
-  return parseNumberList(value) ?? [];
+function nonblank(value: string): string {
+  if (!value.trim() || value.startsWith('--')) throw new InvalidArgumentError('Expected a nonblank value.');
+  return value;
 }
 
-function parseNumberList(inputValue: string | undefined): number[] | undefined {
-  if (!inputValue) {
-    return undefined;
+function parseList(value: string): string {
+  if (value.split(',').some((entry) => !entry.trim() || entry.trim().startsWith('--'))) {
+    throw new InvalidArgumentError('Expected a comma-separated list without blank entries.');
   }
-  const parsed = inputValue
-    .split(',')
-    .map((entry) => Number.parseInt(entry.trim(), 10))
-    .filter((value) => Number.isFinite(value));
-  return parsed.length > 0 ? parsed : undefined;
+  return value;
+}
+
+function positiveInteger(value: string): number {
+  const n = Number(value);
+  if (!/^\d+$/.test(value.trim()) || !Number.isSafeInteger(n) || n < 1) {
+    throw new InvalidArgumentError('Expected a positive integer.');
+  }
+  return n;
+}
+
+function parsePort(value: string): number {
+  const port = positiveInteger(value);
+  if (port > 65535) throw new InvalidArgumentError('Expected a port from 1 to 65535.');
+  return port;
+}
+
+function parsePorts(value: string): number[] {
+  return value.split(',').map(parsePort);
+}
+
+function parsePids(value: string): number[] {
+  return value.split(',').map(positiveInteger);
 }
 
 async function describeChromeSessions(options: {

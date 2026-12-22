@@ -19,6 +19,11 @@ duration="90s"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --attach|--launch|--trace|--duration)
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { echo "$1 requires a nonblank value" >&2; exit 2; }
+      ;;
+  esac
+  case "$1" in
     --attach)
       attach_pid="$2"; shift 2 ;;
     --launch)

@@ -62,12 +62,28 @@ type Budget = {
 };
 
 const home = os.homedir();
-const args = new Set(process.argv.slice(2));
+const rawArgs = process.argv.slice(2).flatMap((arg) => {
+  const split = arg.indexOf("=");
+  return arg.startsWith("--") && split > 2 ? [arg.slice(0, split), arg.slice(split + 1)] : [arg];
+});
+const args = new Set(rawArgs);
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href && (args.has("--help") || args.has("-h"))) {
+  console.log("Usage: skill-cleaner.ts [--root PATH ...] [--root-only] [--months N] [--no-logs] [--deep-logs] [--max-log-mb N] [--no-live] [--model NAME] [--context-tokens N] [--budget-percent N] [--chars-per-token N] [--all] [--json]");
+  process.exit(0);
+}
+
+function requiredValue(index: number): string {
+  const value = rawArgs[index + 1];
+  if (!value?.trim() || value.startsWith("--")) {
+    console.error(`${rawArgs[index]} requires a nonblank value`);
+    process.exit(2);
+  }
+  return value;
+}
 
 function argValue(name: string, fallback: string): string {
-  const raw = process.argv.slice(2);
-  const index = raw.indexOf(name);
-  return index >= 0 && raw[index + 1] ? raw[index + 1] : fallback;
+  const index = rawArgs.indexOf(name);
+  return index >= 0 ? requiredValue(index) : fallback;
 }
 
 const months = Number(argValue("--months", "3"));
@@ -83,12 +99,7 @@ const contextTokensOverride = argValue("--context-tokens", "");
 const charsPerToken = numberArg(argValue("--chars-per-token", "4"), 4);
 const maxLogBytes = Number(argValue("--max-log-mb", "300")) * 1024 * 1024;
 const cutoffMs = Date.now() - Math.max(0, months) * 31 * 24 * 60 * 60 * 1000;
-const extraRoots = process.argv
-  .slice(2)
-  .flatMap((arg, index, all) => {
-    const value = all[index + 1];
-    return arg === "--root" && value && !value.startsWith("--") ? [value] : [];
-  });
+const extraRoots = rawArgs.flatMap((arg, index) => arg === "--root" ? [requiredValue(index)] : []);
 
 function expandHome(input: string): string {
   return input.replace(/^~(?=$|\/)/, home);

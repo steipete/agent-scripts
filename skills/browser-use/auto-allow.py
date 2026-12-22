@@ -54,6 +54,10 @@ def press_allow(sheet, dry):
     closed=sheet_window(sheet) is None
     print("CLICKED Allow" if closed else "Allow pressed but the sheet is still open", flush=True)
     return closed
+if "--help" in sys.argv:
+    print("usage: auto-allow.py [--once] [--dry]")
+    sys.exit(0)
+
 once = "--once" in sys.argv
 dry = "--dry" in sys.argv
 while True:

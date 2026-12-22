@@ -164,6 +164,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--prompt", action="append", default=None, help="repeatable; overrides random prompts")
     p.add_argument("--dry-run", action="store_true", help="print prompts + exit (no API calls)")
     args = p.parse_args(argv)
+    if args.out_dir is not None and not args.out_dir.strip():
+        p.error("--out-dir requires a nonblank path")
 
     out_dir = args.out_dir or _default_out_dir()
     prompts = args.prompt if args.prompt else _random_prompts(args.count)
