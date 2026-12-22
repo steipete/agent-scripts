@@ -1,8 +1,12 @@
 #!/bin/bash
 set -u -o pipefail
 
-root=${1:-"$HOME/Projects"}
-days=${2:-3}
+if [[ ${1-} == --help ]]; then
+  printf 'usage: %s [root [days]]\n' "$0"
+  exit 0
+fi
+root=${1-"$HOME/Projects"}
+days=${2-3}
 script_dir=$(cd "$(dirname "$0")" && pwd -P)
 audit="$script_dir/repo-sync-audit.sh"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/repo-sync-update.XXXXXX") || exit 1

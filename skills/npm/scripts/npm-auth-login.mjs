@@ -71,6 +71,10 @@ function loadLoginCouch() {
 }
 
 async function main() {
+	if (process.argv[2] === "--help") {
+		console.log("usage: npm-auth-login.mjs < item.json");
+		return;
+	}
 	const otp = process.env.NPM_OTP ?? "";
 	const npmrc = process.env.NPMRC ?? "";
 	const registry = process.env.REGISTRY ?? "https://registry.npmjs.org/";

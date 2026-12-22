@@ -36,6 +36,10 @@ export function registryTokenMatches(item, token) {
 }
 
 async function main() {
+	if (process.argv.slice(2).some((arg) => arg === "--help" || arg === "-h")) {
+		console.log("usage: npm-auth-cache.mjs <update|verify> <npmrc> [registry]");
+		return;
+	}
 	const [mode, npmrcPath, registry = "https://registry.npmjs.org/"] = process.argv.slice(2);
 	if (!npmrcPath || !["update", "verify"].includes(mode)) {
 		throw new Error("usage: npm-auth-cache.mjs <update|verify> <npmrc> [registry]");

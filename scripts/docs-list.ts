@@ -4,6 +4,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+if (process.argv.includes('--help')) {
+  console.log('Usage: docs-list');
+  process.exit(0);
+}
+
 const docsListFile = fileURLToPath(import.meta.url);
 const docsListDir = dirname(docsListFile);
 const repoDir = docsListDir.includes('$bunfs') ? process.cwd() : join(docsListDir, '..');

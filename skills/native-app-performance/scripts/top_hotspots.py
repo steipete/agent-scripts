@@ -63,6 +63,8 @@ def main() -> int:
     parser.add_argument("--load-address", required=True, help="Runtime __TEXT load address (from vmmap)")
     parser.add_argument("--top", type=int, default=30, help="Top N symbols")
     args = parser.parse_args()
+    if not all(value.strip() for value in (args.samples, args.binary, args.load_address)):
+        parser.error("--samples, --binary and --load-address require nonblank values")
 
     samples_xml = Path(args.samples)
     binary = Path(args.binary)

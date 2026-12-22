@@ -33,6 +33,13 @@ ARGS=()
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --vault=*|--account=*|--item=*)
+      echo "Use ${1%%=*} VALUE before --" >&2; exit 2 ;;
+    --vault|--item|--account)
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { echo "$1 requires a nonblank value" >&2; exit 2; }
+      ;;
+  esac
+  case "$1" in
     --vault)
       VAULT="${2:?missing vault}"
       shift 2

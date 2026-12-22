@@ -74,8 +74,10 @@ codex_home="${CODEX_HOME:-$HOME/.codex}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -p|--prompt|--message|-o|--out|--log-dir|--cwd|--model|--tier|--max-attempts)
-      [ $# -ge 2 ] || die "$1 needs a value" ;;
+    --message)
+      [[ ${2-} =~ [^[:space:]] ]] || die "$1 needs a nonblank value" ;;
+    -p|--prompt|-o|--out|--log-dir|--cwd|--model|--tier|--max-attempts)
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || die "$1 needs a nonblank value" ;;
   esac
   case "$1" in
     -p|--prompt) prompt_file="$2"; shift 2 ;;

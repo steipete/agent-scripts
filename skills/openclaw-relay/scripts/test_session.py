@@ -1,4 +1,6 @@
 import argparse
+import contextlib
+import io
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -7,6 +9,23 @@ import openclaw_relay as relay
 
 
 class SummaryTest(unittest.TestCase):
+    def test_blank_scopes_fail_during_parsing(self):
+        parser = relay.build_parser()
+        for command, flags in [
+            (["sessions"], ["--query", "--targets-file", "--agent", "--cwd"]),
+            (["wait"], ["--after-updated-at", "--host", "--session"]),
+            (["send", "--message", "demo"], ["--session", "--main-session", "--gateway-url"]),
+            (["force-send", "--target", "demo"], ["--channel", "--account-id", "--to", "--thread-id"]),
+        ]:
+            for flag in flags:
+                for values in ([], [""], [" \t "]):
+                    with self.subTest(command=command, flag=flag, values=values):
+                        error = io.StringIO()
+                        with contextlib.redirect_stderr(error), self.assertRaises(SystemExit) as result:
+                            parser.parse_args([*command, flag, *values])
+                        self.assertEqual(result.exception.code, 2)
+                        self.assertIn(flag, error.getvalue())
+
     def test_limit_counts_raw_entries_without_exposing_older_text(self):
         payload = {"messages": [
             {"User": {"id": "1", "content": [{"Text": "question"}]}},

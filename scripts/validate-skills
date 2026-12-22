@@ -3,6 +3,11 @@
 
 require "yaml"
 
+if ARGV.include?("--help")
+  puts "Usage: scripts/validate-skills"
+  exit 0
+end
+
 repo_root = `git rev-parse --show-toplevel 2>/dev/null`.strip
 Dir.chdir(repo_root.empty? ? Dir.pwd : repo_root)
 

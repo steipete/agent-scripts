@@ -29,7 +29,11 @@ function parseArgs(argv) {
       continue;
     }
     const key = arg.slice(2);
+    if (key.includes("=")) throw new Error(`use --${key.split("=")[0]} VALUE`);
     const next = argv[i + 1];
+    if (key !== "help" && (!next?.trim() || next.startsWith("--"))) {
+      throw new Error(`--${key} requires a nonblank value`);
+    }
     if (next == null || next.startsWith("--")) {
       args[key] = true;
       continue;

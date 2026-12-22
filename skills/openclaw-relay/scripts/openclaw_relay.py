@@ -694,17 +694,23 @@ def cmd_cancel(args: argparse.Namespace) -> None:
     print_json(require_single_json(proc.stdout))
 
 
+def nonblank(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("expected a nonblank value")
+    return value
+
+
 def add_shared_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--transport", choices=("local", "ssh"), default=DEFAULT_TRANSPORT)
-    parser.add_argument("--host", default=DEFAULT_HOST)
-    parser.add_argument("--acpx-repo")
-    parser.add_argument("--cwd")
-    parser.add_argument("--agent", default=DEFAULT_AGENT)
-    parser.add_argument("--session", default=DEFAULT_SESSION)
-    parser.add_argument("--main-session", default=DEFAULT_MAIN_SESSION)
-    parser.add_argument("--gateway-url", default=DEFAULT_GATEWAY_URL)
-    parser.add_argument("--gateway-token-file")
-    parser.add_argument("--targets-file", default=DEFAULT_TARGETS_FILE)
+    parser.add_argument("--host", type=nonblank, default=DEFAULT_HOST)
+    parser.add_argument("--acpx-repo", type=nonblank)
+    parser.add_argument("--cwd", type=nonblank)
+    parser.add_argument("--agent", type=nonblank, default=DEFAULT_AGENT)
+    parser.add_argument("--session", type=nonblank, default=DEFAULT_SESSION)
+    parser.add_argument("--main-session", type=nonblank, default=DEFAULT_MAIN_SESSION)
+    parser.add_argument("--gateway-url", type=nonblank, default=DEFAULT_GATEWAY_URL)
+    parser.add_argument("--gateway-token-file", type=nonblank)
+    parser.add_argument("--targets-file", type=nonblank, default=DEFAULT_TARGETS_FILE)
     parser.add_argument("--limit", type=int, default=6)
 
 
@@ -722,12 +728,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     resolve = subparsers.add_parser("resolve")
     add_shared_flags(resolve)
-    resolve.add_argument("--target", required=True)
+    resolve.add_argument("--target", type=nonblank, required=True)
     resolve.set_defaults(func=cmd_resolve)
 
     sessions = subparsers.add_parser("sessions")
     add_shared_flags(sessions)
-    sessions.add_argument("--query")
+    sessions.add_argument("--query", type=nonblank)
     sessions.set_defaults(func=cmd_sessions)
 
     ensure = subparsers.add_parser("ensure")
@@ -736,36 +742,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = subparsers.add_parser("send")
     add_shared_flags(send)
-    send.add_argument("--message", required=True)
+    send.add_argument("--message", type=nonblank, required=True)
     send.set_defaults(func=cmd_send)
 
     ask = subparsers.add_parser("ask")
     add_shared_flags(ask)
-    ask.add_argument("--target", required=True)
-    ask.add_argument("--message", required=True)
+    ask.add_argument("--target", type=nonblank, required=True)
+    ask.add_argument("--message", type=nonblank, required=True)
     ask.set_defaults(func=cmd_ask)
 
     publish = subparsers.add_parser("publish")
     add_shared_flags(publish)
-    publish.add_argument("--target", required=True)
+    publish.add_argument("--target", type=nonblank, required=True)
     publish_text = publish.add_mutually_exclusive_group(required=True)
-    publish_text.add_argument("--text")
-    publish_text.add_argument("--text-file", help="Read announcement text from a UTF-8 file, or '-' for stdin")
-    publish.add_argument("--context")
+    publish_text.add_argument("--text", type=nonblank)
+    publish_text.add_argument("--text-file", type=nonblank, help="Read announcement text from a UTF-8 file, or '-' for stdin")
+    publish.add_argument("--context", type=nonblank)
     publish.add_argument("--dry-run", action="store_true")
     publish.set_defaults(func=cmd_publish)
 
     force_send = subparsers.add_parser("force-send")
     add_shared_flags(force_send)
-    force_send.add_argument("--target", required=True)
+    force_send.add_argument("--target", type=nonblank, required=True)
     force_text = force_send.add_mutually_exclusive_group()
-    force_text.add_argument("--text")
-    force_text.add_argument("--text-file", help="Read message text from a UTF-8 file, or '-' for stdin")
-    force_send.add_argument("--media", help="Attach media path or URL when the channel supports it")
-    force_send.add_argument("--channel")
-    force_send.add_argument("--to")
-    force_send.add_argument("--account-id")
-    force_send.add_argument("--thread-id")
+    force_text.add_argument("--text", type=nonblank)
+    force_text.add_argument("--text-file", type=nonblank, help="Read message text from a UTF-8 file, or '-' for stdin")
+    force_send.add_argument("--media", type=nonblank, help="Attach media path or URL when the channel supports it")
+    force_send.add_argument("--channel", type=nonblank)
+    force_send.add_argument("--to", type=nonblank)
+    force_send.add_argument("--account-id", type=nonblank)
+    force_send.add_argument("--thread-id", type=nonblank)
     force_send.add_argument("--force-document", action="store_true")
     force_send.add_argument("--gif-playback", action="store_true")
     force_send.add_argument("--silent", action="store_true")
@@ -774,7 +780,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     start = subparsers.add_parser("start")
     add_shared_flags(start)
-    start.add_argument("--message", required=True)
+    start.add_argument("--message", type=nonblank, required=True)
     start.set_defaults(func=cmd_start)
 
     status = subparsers.add_parser("status")
@@ -788,7 +794,7 @@ def build_parser() -> argparse.ArgumentParser:
     wait = subparsers.add_parser("wait")
     add_shared_flags(wait)
     wait.add_argument("--after-seq", type=int)
-    wait.add_argument("--after-updated-at")
+    wait.add_argument("--after-updated-at", type=nonblank)
     wait.add_argument("--timeout", type=float, default=30.0)
     wait.add_argument("--interval", type=float, default=1.0)
     wait.set_defaults(func=cmd_wait)

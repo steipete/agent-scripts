@@ -9,6 +9,8 @@ def main() -> int:
     parser.add_argument("--trace", required=True, help="Path to .trace bundle")
     parser.add_argument("--output", required=True, help="Output XML path")
     args = parser.parse_args()
+    if not args.trace.strip() or not args.output.strip():
+        parser.error("--trace and --output require nonblank paths")
 
     trace = Path(args.trace)
     output = Path(args.output)

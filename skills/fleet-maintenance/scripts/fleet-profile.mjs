@@ -311,8 +311,12 @@ function readJson(file) {
 }
 
 function option(name) {
+  if (process.argv.some((arg) => arg.startsWith(name + "="))) fail(`use ${name} VALUE`);
   const index = process.argv.indexOf(name);
-  return index === -1 ? null : process.argv[index + 1] || null;
+  if (index === -1) return null;
+  const value = process.argv[index + 1];
+  if (!value?.trim() || value.startsWith("--")) fail(`${name} requires a nonblank value`);
+  return value;
 }
 
 function markdownList(title, values) {
@@ -467,6 +471,11 @@ function printJson(value) {
 }
 
 function main(command) {
+  const usage = "usage: fleet-profile.mjs collect | diff --source FILE --target FILE | plan --fleet FILE --host ID --snapshot FILE | brewfile --fleet FILE --host ID | validate --fleet FILE";
+  if (process.argv.includes("--help") || process.argv.includes("-h")) {
+    console.log(usage);
+    return;
+  }
   if (command === "collect") {
     printJson(collect());
   } else if (command === "diff") {
@@ -516,7 +525,7 @@ function main(command) {
     printJson(result);
     if (!result.valid) process.exitCode = 1;
   } else {
-    fail("usage: fleet-profile.mjs collect | diff --source FILE --target FILE | plan --fleet FILE --host ID --snapshot FILE | brewfile --fleet FILE --host ID | validate --fleet FILE");
+    fail(usage);
   }
 }
 

@@ -111,6 +111,9 @@ jobs:
         working-directory: skills/video-transcript-downloader
         run: npm ci
 
+      - name: Check helper scopes and help without live targets
+        run: python3 scripts/test-cli-scopes.py /tmp/browser-tools
+
       - name: Smoke video transcript downloader
         working-directory: skills/video-transcript-downloader
         run: |

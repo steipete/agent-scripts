@@ -15,13 +15,14 @@ while [[ $# -gt 0 ]]; do
       repair=true
       shift
       ;;
+    -h|--help) usage 2>&1; exit 0 ;;
     --fleet)
-      [[ $# -ge 2 ]] || { usage; exit 2; }
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { usage; exit 2; }
       fleet="$2"
       shift 2
       ;;
     --host)
-      [[ $# -ge 2 ]] || { usage; exit 2; }
+      [[ ${2-} =~ [^[:space:]] && $2 != --* ]] || { usage; exit 2; }
       host_id="$2"
       shift 2
       ;;

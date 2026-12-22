@@ -6,6 +6,8 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
+- Reject blank filters, paths and delivery overrides before helper commands can fall back to broader targets. Handle subcommand help before fleet collection, release operations or npm cache access.
+
 ## 2026-12-21 — 0.13.0
 
 **Highlights:** Map TypeScript and Swift projects in one file, resume Codex sessions by ID, and preview image prompts offline. Security fixes protect fleet tokens and prevent image writes through symlinks.

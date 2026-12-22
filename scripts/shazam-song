@@ -10,6 +10,10 @@ Usage: shazam-song <audio-file>
 
 import asyncio
 import sys
+if "--help" in sys.argv:
+    print(__doc__.strip())
+    sys.exit(0)
+
 from shazamio import Shazam
 
 

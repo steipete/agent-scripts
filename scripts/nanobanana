@@ -20,6 +20,10 @@ import os
 import sys
 from io import BytesIO
 
+if "--help" in sys.argv:
+    print(__doc__.strip())
+    sys.exit(0)
+
 from google import genai
 from PIL import Image
 

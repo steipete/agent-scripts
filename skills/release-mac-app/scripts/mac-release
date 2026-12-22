@@ -63,6 +63,10 @@ source "$SCRIPT_DIR/lib/mac_release.sh"
 cmd=${1:-status}
 shift || true
 
+if [[ "$cmd" == --help || "$cmd" == -h || "$cmd" == help || "${1:-}" == --help || "${1:-}" == -h ]]; then
+  cmd=help
+fi
+
 case "$cmd" in
   status)
     mac_release_status "$@"
@@ -113,7 +117,8 @@ case "$cmd" in
     mac_release_release "$@"
     ;;
   *)
-    cat >&2 <<'EOF'
+    [[ "$cmd" == help ]] || exec 1>&2
+    cat <<'EOF'
 Usage: mac-release <command>
 
 Commands:
@@ -128,6 +133,7 @@ Commands:
   package-run -- <command> [args...]
   release
 EOF
+    [[ "$cmd" == help ]] && exit 0
     exit 2
     ;;
 esac

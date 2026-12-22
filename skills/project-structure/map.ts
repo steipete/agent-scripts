@@ -34,8 +34,13 @@ interface Options {
 
 function parseArgs(argv: string[]): Options {
   const [repoArg, ...rest] = argv;
-  if (!repoArg || repoArg.startsWith('--')) {
-    console.error('usage: node map.ts <repoRoot> [--out file] [--mode dense|skeleton|exports|sigs|full] [--include a,b] [--boundary x,y] [--include-tests] [--no-docs] [--fn-consts-only] [--members] [--public-only]  (--members/--public-only are Swift-only; ignored for TS files)');
+  const usage = 'Usage: node map.ts <repoRoot> [--out file] [--mode dense|skeleton|exports|sigs|full] [--include a,b] [--boundary x,y] [--include-tests] [--no-docs] [--fn-consts-only] [--members] [--public-only] [--re-counts] [--max-per-kind N]  (--members/--public-only are Swift-only; ignored for TS files)';
+  if (argv.includes('--help') || argv.includes('-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
+  if (!repoArg?.trim() || repoArg.startsWith('--')) {
+    console.error(usage);
     process.exit(2);
   }
   const opts: Options = {
@@ -54,10 +59,18 @@ function parseArgs(argv: string[]): Options {
   };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
+    if (['--out', '--mode', '--include', '--boundary', '--max-per-kind'].includes(a)) {
+      const value = rest[i + 1];
+      if (!value?.trim() || value.startsWith('--') ||
+          ((a === '--include' || a === '--boundary') && value.split(',').some((v) => !v.trim()))) {
+        console.error(`${a} requires a nonblank value`);
+        process.exit(2);
+      }
+    }
     if (a === '--out') opts.out = rest[++i];
     else if (a === '--mode') opts.mode = rest[++i] as Mode;
-    else if (a === '--include') opts.include = rest[++i].split(',').filter(Boolean);
-    else if (a === '--boundary') opts.boundary = rest[++i].split(',').filter(Boolean);
+    else if (a === '--include') opts.include = rest[++i].split(',');
+    else if (a === '--boundary') opts.boundary = rest[++i].split(',');
     else if (a === '--include-tests') opts.includeTests = true;
     else if (a === '--no-docs') opts.noDocs = true;
     else if (a === '--fn-consts-only') opts.fnConstsOnly = true;

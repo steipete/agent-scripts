@@ -77,6 +77,10 @@ Repo-specific rules go below that pointer. Do not copy the shared blocks into do
 
 ## Helpers
 
+Omit optional filters to use their defaults. A supplied scope needs a nonblank value. This includes browser ports, PIDs and event types, relay queries and delivery overrides, skill and repository roots, scanner paths and download destinations. For example, `repo-sync-update.sh ""` fails before scanning projects. Use `repo-sync-update.sh` without arguments for the usual Projects directory.
+
+Use `--help` on a subcommand to check its arguments before running it. For example, `mac-release release --help` prints usage without loading release configuration.
+
 `scripts/sync-skills`
 - Builds the per-machine skill mirror: Codex whole-root links, Claude flat per-skill links, shared `AGENTS.MD` pointers.
 - Idempotent; prints changes only, prunes broken/stale managed links, never clobbers real files.
