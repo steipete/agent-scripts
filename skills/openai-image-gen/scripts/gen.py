@@ -154,7 +154,7 @@ def main(argv: list[str]) -> int:
         description="Generate a batch of images via OpenAI Images API (random prompts by default).",
     )
     p.add_argument("--count", type=int, default=8)
-    p.add_argument("--model", default="gpt-image-1.5")
+    p.add_argument("--model", default="gpt-image-2.6-flare", help="image model (default: %(default)s)")
     p.add_argument("--size", default="1024x1024")
     p.add_argument("--quality", default="high")
     p.add_argument("--timeout", type=int, default=180, help="per-request timeout (seconds)")
@@ -191,7 +191,6 @@ def main(argv: list[str]) -> int:
             "size": args.size,
             "quality": args.quality,
             "n": 1,
-            "response_format": "b64_json",
         }
         data = _post_json(url=url, api_key=api_key, payload=payload, timeout_s=args.timeout)
         b64 = (data.get("data") or [{}])[0].get("b64_json")

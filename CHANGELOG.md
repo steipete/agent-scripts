@@ -6,6 +6,8 @@ summary: Timeline of guardrail helper changes mirrored from Sweetistics and rela
 
 ## Unreleased
 
+- Fix OpenAI image generation by defaulting to GPT Image 2.6 Flare and dropping the unsupported response format parameter. Thanks @joelp22-maker (#75).
+
 ## 2026-12-22 — 0.13.1
 
 **Highlights:** Blank filters no longer widen a command’s scope, and the browser watcher can press Allow even when another window covers Chrome.
